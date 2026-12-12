@@ -1,6 +1,6 @@
 # Конфиг для деплоя Worker из корня репо (Cloudflare Workers Builds).
 # Основной код лежит в worker/src/index.js; worker/wrangler.toml нужен для локальных запусков и GitHub Actions.
-name = "nailsign-api"
+name = "nailsign"
 main = "worker/src/index.js"
 compatibility_date = "2026-01-01"
 
