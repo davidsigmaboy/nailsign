@@ -58,6 +58,15 @@ for (const bad of [
 ]) assert.equal(resolveProxyTarget(enc(bad), penv), null, "must block " + bad);
 assert.equal(resolveProxyTarget("/p/not-a-url", penv), null);
 
+// wss разрешён только когда запрошен WebSocket
+assert.equal(resolveProxyTarget(enc("wss://ani.example.org/v3/provisioning_session"), penv), null);
+assert.ok(resolveProxyTarget(enc("wss://ani.example.org/v3/provisioning_session"), penv, true));
+assert.equal(resolveProxyTarget(enc("wss://evil.com/x"), penv, true), null);
+
+// WebSocket к хосту Apple (не anisette) запрещён
+const rWsApple = await worker.fetch(new Request("https://api.test" + enc("wss://gsa.apple.com/x"), { headers: { upgrade: "websocket" } }), penv);
+assert.equal(rWsApple.status, 403);
+
 // чужой Origin отклоняется
 const rBad = await worker.fetch(new Request("https://api.test" + enc("https://gsa.apple.com/x"), { headers: { origin: "https://evil.com" } }), penv);
 assert.equal(rBad.status, 403);

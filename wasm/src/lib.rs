@@ -128,7 +128,9 @@ async fn sign_ipa_inner(
         &anisette_url,
         Box::new(InMemoryStorage::new()),
         "0".to_string(),
-    )?;
+    )?
+    // В браузере и HTTP, и WebSocket anisette идут через наш прокси
+    .set_websocket_proxy(Some(proxy_url.clone()))?;
 
     let mut account = AppleAccount::builder(&email)
         .anisette_provider(provider)

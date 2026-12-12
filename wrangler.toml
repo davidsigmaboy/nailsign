@@ -7,3 +7,5 @@ compatibility_date = "2026-01-01"
 [vars]
 SITE_URL = "https://davidsigmaboy.github.io/nailsign/install.html"
 ALLOWED_ORIGIN = "https://davidsigmaboy.github.io"
+# Anisette-серверы, к которым разрешён прокси (HTTP и WebSocket)
+ANISETTE_HOSTS = "ani.iloader.app"

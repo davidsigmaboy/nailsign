@@ -84,7 +84,7 @@ export function allowedHosts(env) {
   return new Set([...APPLE_HOSTS, ...extra]);
 }
 
-export function resolveProxyTarget(pathname, env) {
+export function resolveProxyTarget(pathname, env, allowWs = false) {
   // pathname вида /p/https%3A%2F%2Fgsa.apple.com%2F...
   let target;
   try {
@@ -92,11 +92,30 @@ export function resolveProxyTarget(pathname, env) {
   } catch {
     return null;
   }
-  if (target.protocol !== "https:") return null;
+  if (target.protocol !== "https:" && !(allowWs && target.protocol === "wss:")) return null;
   if (target.username || target.password) return null;
   if (target.port && target.port !== "443") return null;
   if (!allowedHosts(env).has(target.hostname.toLowerCase())) return null;
   return target;
+}
+
+// Провижининг anisette идёт по WebSocket: браузер -> Worker -> anisette-сервер
+async function handleWebSocket(request, env, target) {
+  const upstreamUrl = target.toString().replace(/^wss:/, "https:");
+  const resp = await fetch(upstreamUrl, { headers: { Upgrade: "websocket" } });
+  const upstream = resp.webSocket;
+  if (!upstream) return new Response("upstream refused websocket", { status: 502, headers: cors(env) });
+  upstream.accept();
+  const pair = new WebSocketPair();
+  const [client, server] = Object.values(pair);
+  server.accept();
+  server.addEventListener("message", (e) => upstream.send(e.data));
+  upstream.addEventListener("message", (e) => server.send(e.data));
+  server.addEventListener("close", () => upstream.close());
+  upstream.addEventListener("close", () => server.close());
+  server.addEventListener("error", () => upstream.close());
+  upstream.addEventListener("error", () => server.close());
+  return new Response(null, { status: 101, webSocket: client });
 }
 
 async function handleProxy(request, env, url) {
@@ -105,7 +124,13 @@ async function handleProxy(request, env, url) {
   if (env.ALLOWED_ORIGIN && origin && origin !== env.ALLOWED_ORIGIN) {
     return new Response("forbidden origin", { status: 403, headers: cors(env) });
   }
-  const target = resolveProxyTarget(url.pathname, env);
+  const isWs = (request.headers.get("upgrade") || "").toLowerCase() === "websocket";
+  const target = resolveProxyTarget(url.pathname, env, isWs);
+  // WebSocket разрешён только к anisette-серверам, не к хостам Apple
+  if (isWs && target && !(env.ANISETTE_HOSTS || "").split(",").map((x) => x.trim().toLowerCase()).includes(target.hostname.toLowerCase())) {
+    return new Response("host not allowed", { status: 403, headers: cors(env) });
+  }
+  if (isWs && target) return handleWebSocket(request, env, target);
   if (!target) return new Response("host not allowed", { status: 403, headers: cors(env) });
 
   const len = Number(request.headers.get("content-length") || 0);
