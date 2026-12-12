@@ -66,10 +66,65 @@ export function parseDeviceAttributes(bytes) {
 function cors(env, extra = {}) {
   return {
     "access-control-allow-origin": env.ALLOWED_ORIGIN || "*",
-    "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers": "content-type",
+    "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "access-control-allow-headers": "*",
+    "access-control-expose-headers": "*",
     ...extra,
   };
+}
+
+// --- CORS-прокси к Apple (формат isideload: <proxy_url><urlencoded original url>) ---
+// Пропускаем ТОЛЬКО https и ТОЛЬКО перечисленные хосты, иначе Worker стал бы открытым прокси.
+const APPLE_HOSTS = ["gsa.apple.com", "developerservices2.apple.com", "developer.apple.com", "idmsa.apple.com"];
+const MAX_BODY = 2 * 1024 * 1024; // запросы к Apple маленькие; IPA через прокси не идёт
+const STRIP_REQ = ["host", "origin", "referer", "cookie", "content-length", "connection", "accept-encoding", "x-forwarded-for", "x-real-ip"];
+
+export function allowedHosts(env) {
+  const extra = (env.ANISETTE_HOSTS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return new Set([...APPLE_HOSTS, ...extra]);
+}
+
+export function resolveProxyTarget(pathname, env) {
+  // pathname вида /p/https%3A%2F%2Fgsa.apple.com%2F...
+  let target;
+  try {
+    target = new URL(decodeURIComponent(pathname.slice("/p/".length)));
+  } catch {
+    return null;
+  }
+  if (target.protocol !== "https:") return null;
+  if (target.username || target.password) return null;
+  if (target.port && target.port !== "443") return null;
+  if (!allowedHosts(env).has(target.hostname.toLowerCase())) return null;
+  return target;
+}
+
+async function handleProxy(request, env, url) {
+  const origin = request.headers.get("origin");
+  // Если задан ALLOWED_ORIGIN, чужие сайты не могут пользоваться прокси из браузера
+  if (env.ALLOWED_ORIGIN && origin && origin !== env.ALLOWED_ORIGIN) {
+    return new Response("forbidden origin", { status: 403, headers: cors(env) });
+  }
+  const target = resolveProxyTarget(url.pathname, env);
+  if (!target) return new Response("host not allowed", { status: 403, headers: cors(env) });
+
+  const len = Number(request.headers.get("content-length") || 0);
+  if (len > MAX_BODY) return new Response("body too large", { status: 413, headers: cors(env) });
+
+  const headers = new Headers(request.headers);
+  for (const h of STRIP_REQ) headers.delete(h);
+  for (const h of [...headers.keys()]) if (h.startsWith("cf-") || h.startsWith("sec-")) headers.delete(h);
+
+  const init = { method: request.method, headers, redirect: "manual" };
+  if (!["GET", "HEAD"].includes(request.method)) init.body = await request.arrayBuffer();
+  if (init.body && init.body.byteLength > MAX_BODY) return new Response("body too large", { status: 413, headers: cors(env) });
+
+  const upstream = await fetch(target.toString(), init);
+  const out = new Headers(upstream.headers);
+  out.delete("set-cookie");
+  for (const [k, v] of Object.entries(cors(env))) out.set(k, v);
+  out.set("cache-control", "no-store");
+  return new Response(upstream.body, { status: upstream.status, headers: out });
 }
 
 export default {
@@ -98,6 +153,9 @@ export default {
       const frag = new URLSearchParams(attrs).toString();
       return new Response(null, { status: 301, headers: { location: `${site}#${frag}`, "cache-control": "no-store" } });
     }
+
+    // 3) Прокси к серверам Apple (для входа и Developer Services из браузера)
+    if (url.pathname.startsWith("/p/")) return handleProxy(request, env, url);
 
     if (url.pathname === "/health") return new Response("ok", { headers: cors(env) });
 

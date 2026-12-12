@@ -1,4 +1,4 @@
-import worker, { parseDeviceAttributes, buildProfile } from "../src/index.js";
+import worker, { parseDeviceAttributes, buildProfile, resolveProxyTarget } from "../src/index.js";
 import assert from "node:assert/strict";
 
 const env = { SITE_URL: "https://example.github.io/nailsign/install.html" };
@@ -34,5 +34,59 @@ assert.ok(loc.includes("udid=00008120-001A2B3C4D5E6F78"));
 // мусор -> 400
 const r3 = await worker.fetch(new Request("https://api.test/udid/callback", { method: "POST", body: "hello" }), env);
 assert.equal(r3.status, 400);
+
+// ---------- прокси ----------
+const penv = { ALLOWED_ORIGIN: "https://davidsigmaboy.github.io", ANISETTE_HOSTS: "ani.example.org" };
+const enc = (u) => "/p/" + encodeURIComponent(u);
+
+// разрешённые
+assert.ok(resolveProxyTarget(enc("https://gsa.apple.com/grandslam/GsService2/lookup"), penv));
+assert.ok(resolveProxyTarget(enc("https://developerservices2.apple.com/services/QH65B2/listTeams.action"), penv));
+assert.ok(resolveProxyTarget(enc("https://ani.example.org/v3/client_info"), penv));
+
+// запрещённые: чужие хосты и обходные трюки
+for (const bad of [
+  "https://evil.com/",
+  "https://gsa.apple.com.evil.com/",
+  "https://evil.com/?https://gsa.apple.com/",
+  "https://gsa.apple.com@evil.com/",
+  "https://user:pw@gsa.apple.com/",
+  "http://gsa.apple.com/",
+  "https://gsa.apple.com:8443/",
+  "https://169.254.169.254/latest/meta-data",
+  "https://localhost/",
+]) assert.equal(resolveProxyTarget(enc(bad), penv), null, "must block " + bad);
+assert.equal(resolveProxyTarget("/p/not-a-url", penv), null);
+
+// чужой Origin отклоняется
+const rBad = await worker.fetch(new Request("https://api.test" + enc("https://gsa.apple.com/x"), { headers: { origin: "https://evil.com" } }), penv);
+assert.equal(rBad.status, 403);
+
+// чужой хост -> 403
+const rHost = await worker.fetch(new Request("https://api.test" + enc("https://evil.com/")), penv);
+assert.equal(rHost.status, 403);
+
+// preflight
+const rPre = await worker.fetch(new Request("https://api.test" + enc("https://gsa.apple.com/x"), { method: "OPTIONS" }), penv);
+assert.equal(rPre.status, 204);
+assert.equal(rPre.headers.get("access-control-allow-headers"), "*");
+
+// проброс: подменяем fetch и проверяем, что ушло и что вернулось
+let seen;
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (u, init) => { seen = { u, init }; return new Response("<plist/>", { status: 200, headers: { "content-type": "text/x-xml-plist", "set-cookie": "a=b" } }); };
+const rOk = await worker.fetch(new Request("https://api.test" + enc("https://gsa.apple.com/grandslam/GsService2"), {
+  method: "POST", body: "payload", headers: { origin: "https://davidsigmaboy.github.io", cookie: "secret=1", "x-apple-i-md": "abc" },
+}), penv);
+globalThis.fetch = realFetch;
+assert.equal(rOk.status, 200);
+assert.equal(await rOk.text(), "<plist/>");
+assert.equal(seen.u, "https://gsa.apple.com/grandslam/GsService2");
+assert.equal(seen.init.method, "POST");
+assert.equal(seen.init.headers.get("x-apple-i-md"), "abc");   // заголовки anisette доходят
+assert.equal(seen.init.headers.get("cookie"), null);          // куки не пересылаются
+assert.equal(seen.init.headers.get("origin"), null);
+assert.equal(rOk.headers.get("set-cookie"), null);
+assert.equal(rOk.headers.get("access-control-allow-origin"), "https://davidsigmaboy.github.io");
 
 console.log("all worker tests passed");
