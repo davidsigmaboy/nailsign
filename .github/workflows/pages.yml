@@ -3,7 +3,11 @@ name: Deploy site
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths: ['site/**', 'wasm/**', '.github/workflows/pages.yml']
+  workflow_run:
+    workflows: ['Build nailsign IPA']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +27,32 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+
+      # Подписывающий модуль для браузера. Если не собрался, сайт всё равно публикуется (страница это покажет).
+      - name: Rust + wasm target
+        continue-on-error: true
+        run: |
+          rustup update stable
+          rustup target add wasm32-unknown-unknown
+      - uses: jetli/wasm-pack-action@v0.4.0
+        continue-on-error: true
+        with:
+          version: latest
+      - name: Build wasm signer
+        continue-on-error: true
+        working-directory: wasm
+        run: wasm-pack build --target web --release --out-dir ../site/wasm
+
+      # Готовый nailsign.ipa кладём рядом с сайтом, чтобы страница брала его с того же адреса (без CORS)
+      - name: Fetch latest nailsign.ipa
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site/app
+          gh release download nightly -p nailsign.ipa -D site/app --clobber
+
+      - run: rm -f site/wasm/.gitignore site/wasm/package.json || true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

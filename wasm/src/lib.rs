@@ -13,6 +13,7 @@ use isideload::{
     sideload::{
         SideloaderBuilder, TeamSelection,
         builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior},
+        bundle::Bundle,
     },
     util::{
         callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox},
@@ -58,7 +59,36 @@ fn parse_2fa_response(v: JsValue) -> Result<TwoFactorCallbackResponse, Report> {
     })
 }
 
-/// Подписать IPA и вернуть байты подписанного IPA.
+/// Результат подписи: байты IPA и данные для manifest.plist.
+#[wasm_bindgen]
+pub struct SignResult {
+    ipa: Vec<u8>,
+    bundle_id: String,
+    name: String,
+    version: String,
+}
+
+#[wasm_bindgen]
+impl SignResult {
+    /// Забрать байты IPA (без копии; второй вызов вернёт пустой массив).
+    pub fn take_ipa(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.ipa)
+    }
+    #[wasm_bindgen(getter)]
+    pub fn bundle_id(&self) -> String {
+        self.bundle_id.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn name(&self) -> String {
+        self.name.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn version(&self) -> String {
+        self.version.clone()
+    }
+}
+
+/// Подписать IPA и вернуть байты подписанного IPA вместе с данными приложения.
 ///
 /// - `ipa`: байты исходного IPA
 /// - `udid`: UDID устройства (из шага 1)
@@ -79,7 +109,7 @@ pub async fn sign_ipa(
     anisette_url: String,
     revoke_certs: bool,
     on_two_factor: js_sys::Function,
-) -> Result<Vec<u8>, JsError> {
+) -> Result<SignResult, JsError> {
     sign_ipa_inner(
         email,
         password,
@@ -106,7 +136,7 @@ async fn sign_ipa_inner(
     anisette_url: String,
     revoke_certs: bool,
     on_two_factor: js_sys::Function,
-) -> Result<Vec<u8>, Report> {
+) -> Result<SignResult, Report> {
     // 1) Вход в Apple ID
     let cb = SendSync(on_two_factor);
     let two_factor = move |params: TwoFactorCallbackParams| {
@@ -184,8 +214,32 @@ async fn sign_ipa_inner(
         )
         .await?;
 
-    // 5) Упаковка подписанного .app обратно в IPA
-    pack_ipa(&signed_app)
+    // 5) Данные подписанного приложения для manifest.plist
+    let bundle = Bundle::new(signed_app.clone())?;
+    let bundle_id = bundle
+        .bundle_identifier()
+        .ok_or_else(|| report!("signed app has no bundle identifier"))?
+        .to_string();
+    let name = bundle.bundle_name().unwrap_or(&bundle_id).to_string();
+    let version = read_version(&signed_app).unwrap_or_else(|| "1.0".to_string());
+
+    // 6) Упаковка подписанного .app обратно в IPA
+    Ok(SignResult {
+        ipa: pack_ipa(&signed_app)?,
+        bundle_id,
+        name,
+        version,
+    })
+}
+
+fn read_version(app_dir: &Path) -> Option<String> {
+    let bytes = isideload_vfs::fs::read(app_dir.join("Info.plist")).ok()?;
+    let v = plist::Value::from_reader(Cursor::new(bytes)).ok()?;
+    let d = v.as_dictionary()?;
+    d.get("CFBundleShortVersionString")
+        .or_else(|| d.get("CFBundleVersion"))
+        .and_then(|x| x.as_string())
+        .map(|s| s.to_string())
 }
 
 fn pack_ipa(app_dir: &Path) -> Result<Vec<u8>, Report> {

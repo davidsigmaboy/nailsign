@@ -7,3 +7,8 @@ SITE_URL = "https://davidsigmaboy.github.io/nailsign/install.html"
 ALLOWED_ORIGIN = "https://davidsigmaboy.github.io"
 # Anisette-серверы, к которым разрешён прокси (HTTP и WebSocket)
 ANISETTE_HOSTS = "ani.iloader.app"
+
+# Временное хранилище подписанного IPA (удаляется через 15 минут)
+[[kv_namespaces]]
+binding = "IPA"
+id = "9772d056f2e84ababe563d2c187a4ee9"

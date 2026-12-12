@@ -8,8 +8,8 @@
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <style>
-  :root{--bg:#0b0b12;--card:#14141f;--line:#26263a;--text:#f2f2f7;--muted:#9a9ab0;--accent:#ff4fa3;--accent2:#7a5cff;--ok:#3ddc97;--warn:#ffb84d}
-  @media (prefers-color-scheme: light){:root{--bg:#f5f5fa;--card:#fff;--line:#e3e3ee;--text:#14141f;--muted:#62627a}}
+  :root{--bg:#0b0b12;--card:#14141f;--line:#26263a;--text:#f2f2f7;--muted:#9a9ab0;--accent:#ff4fa3;--accent2:#7a5cff;--ok:#3ddc97;--warn:#ffb84d;--bad:#ff6b6b}
+  @media (prefers-color-scheme: light){:root{--bg:#f5f5fa;--card:#fff;--line:#e3e3ee;--text:#14141f;--muted:#62627a;--warn:#b86e00;--bad:#c62828}}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
     padding:max(16px,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom))}
@@ -19,27 +19,35 @@
   .muted{color:var(--muted);font-size:14px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0}
   .card.done{border-color:var(--ok)}
-  .card.off{opacity:.55}
+  .card.off{opacity:.5;pointer-events:none}
   h2{font-size:17px;margin:0 0 8px;display:flex;gap:10px;align-items:center}
   .n{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
     font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
   .done .n{background:var(--ok)}
   .btn{display:block;text-align:center;text-decoration:none;cursor:pointer;border:0;width:100%;
-    background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font:600 17px inherit;border-radius:14px;padding:14px;margin-top:10px}
-  .btn[aria-disabled=true]{opacity:.45;pointer-events:none}
+    background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font:600 17px -apple-system,system-ui,sans-serif;border-radius:14px;padding:14px;margin-top:10px}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text);font-weight:500}
+  .btn[aria-disabled=true],.btn:disabled{opacity:.45;pointer-events:none}
+  input[type=email],input[type=password],input[type=text],input[type=file]{width:100%;font:16px inherit;padding:12px;margin-top:8px;border-radius:12px;
+    border:1px solid var(--line);background:transparent;color:var(--text)}
+  label.row{display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-size:14px}
+  label.row input{margin-top:4px}
   code{background:rgba(127,127,160,.18);padding:1px 6px;border-radius:6px;font-size:13px;word-break:break-all}
-  .warn{color:var(--warn)}
+  pre#log{white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,Menlo,monospace;background:rgba(127,127,160,.12);
+    border-radius:12px;padding:10px;margin:10px 0 0;max-height:220px;overflow:auto}
+  .err{color:var(--bad)} .okc{color:var(--ok)}
+  .warnbox{border:1px solid var(--warn);border-radius:12px;padding:10px 12px;margin-top:10px;font-size:13px;color:var(--muted)}
+  [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
   <a href="./" class="muted">← на главную</a>
   <h1>Установка из Safari <span class="muted">(бета)</span></h1>
-  <p class="muted">Без компьютера и без pairing-файла: нужен только UDID, который iPhone выдаёт сам.</p>
+  <p class="muted">Без компьютера и без pairing-файла. Нужен UDID, Apple ID и режим разработчика.</p>
 
-  <div class="card warn-card" id="noapi" hidden>
-    <p class="warn" style="margin:0"><b>Сервер ещё не подключён.</b>
-      Задеплой Worker (см. README → «Сервер») и впиши его адрес в <code>site/config.js</code>.</p>
+  <div class="card" id="noapi" hidden>
+    <p class="err" style="margin:0"><b>Сервер ещё не подключён.</b> Впиши адрес Worker в <code>site/config.js</code>.</p>
   </div>
 
   <section class="card" id="s1">
@@ -50,48 +58,219 @@
   </section>
 
   <section class="card off" id="s2">
-    <h2><span class="n">2</span> Войти в Apple ID <span class="muted">· скоро</span></h2>
-    <p class="muted" style="margin:0">Вход в Apple, получение сертификата и профиля для твоего UDID. Пока в разработке.</p>
+    <h2><span class="n">2</span> Apple ID</h2>
+    <input id="email" type="email" inputmode="email" autocomplete="username" placeholder="Apple ID (email)" autocapitalize="off" autocorrect="off">
+    <input id="pass" type="password" autocomplete="current-password" placeholder="Пароль Apple ID">
+    <label class="row"><input id="revoke" type="checkbox"> <span>Если достигнут лимит сертификатов, разрешить отозвать старые. Это сломает другие приложения, подписанные этим Apple ID.</span></label>
+    <div class="warnbox">
+      Пароль используется в твоём браузере для входа в Apple (протокол SRP) и нигде не сохраняется. Запросы к Apple идут через наш прокси, он ничего не пишет в логи. Всё равно лучше использовать отдельный Apple ID. Подпись бесплатного аккаунта живёт 7 дней.
+    </div>
   </section>
 
   <section class="card off" id="s3">
-    <h2><span class="n">3</span> Подписать nailsign <span class="muted">· скоро</span></h2>
-    <p class="muted" style="margin:0">Подпись IPA прямо в браузере.</p>
+    <h2><span class="n">3</span> Что подписать</h2>
+    <label class="row"><input type="radio" name="src" value="nailsign" checked> <span>nailsign (готовое приложение с сайта)</span></label>
+    <label class="row"><input type="radio" name="src" value="file"> <span>Свой IPA-файл</span></label>
+    <input id="ipaFile" type="file" accept=".ipa" hidden>
+    <button class="btn" id="go" disabled>Подписать</button>
+    <pre id="log" hidden></pre>
+  </section>
+
+  <section class="card" id="twofa" hidden>
+    <h2>Код подтверждения Apple</h2>
+    <p class="muted" id="twofaText" style="margin:0"></p>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Код из 6 цифр">
+    <button class="btn" id="codeSend">Отправить код</button>
+    <button class="btn ghost" id="codeDevices">Выслать на устройства</button>
+    <button class="btn ghost" id="codeResend">Выслать ещё раз</button>
+    <div id="smsList"></div>
+    <button class="btn ghost" id="codeAbort">Отмена</button>
   </section>
 
   <section class="card off" id="s4">
-    <h2><span class="n">4</span> Установить <span class="muted">· скоро</span></h2>
-    <p class="muted" style="margin:0">Установка из Safari через <code>itms-services</code>.</p>
+    <h2><span class="n">4</span> Установить</h2>
+    <p class="muted" id="installText" style="margin:0">После подписи здесь появится кнопка. Потом: Настройки → Основные → VPN и управление устройством → довериться разработчику.</p>
+    <a class="btn" id="install" href="#" hidden>Установить приложение</a>
   </section>
 
-  <p class="muted">UDID хранится только в памяти этой вкладки. Пароль Apple ID этот сайт не запрашивает, пока этап 2 не готов.</p>
+  <p class="muted"><a href="#" id="forget">Забыть сохранённые данные</a> (UDID и почта хранятся в cookie на этом устройстве; пароль не хранится никогда).</p>
 </main>
+
 <script src="config.js"></script>
 <script>
 (function(){
   var api = (window.NAILSIGN_API || "").replace(/\/$/, "");
-  var btn = document.getElementById("getUdid");
+  var anisette = window.NAILSIGN_ANISETTE || "https://ani.iloader.app";
+  var $ = function(id){ return document.getElementById(id); };
 
-  if (!api) {
-    document.getElementById("noapi").hidden = false;
-    btn.setAttribute("aria-disabled", "true");
-  } else {
-    btn.href = api + "/udid.mobileconfig";
+  // ---------- cookie с запомненными данными ----------
+  var COOKIE = "nailsign_prefs";
+  var cookiePath = location.pathname.replace(/[^\/]*$/, "");
+  function readPrefs(){
+    try {
+      var m = document.cookie.match(new RegExp("(?:^|; )" + COOKIE + "=([^;]*)"));
+      return m ? JSON.parse(decodeURIComponent(m[1])) : {};
+    } catch (e) { return {}; }
   }
+  function savePrefs(patch){
+    var p = readPrefs();
+    for (var k in patch) p[k] = patch[k];
+    try {
+      document.cookie = COOKIE + "=" + encodeURIComponent(JSON.stringify(p)) +
+        "; Max-Age=" + (180*24*3600) + "; Path=" + cookiePath + "; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+    } catch (e) {}
+  }
+  function clearPrefs(){
+    document.cookie = COOKIE + "=; Max-Age=0; Path=" + cookiePath + "; SameSite=Lax";
+  }
+  var prefs = readPrefs();
 
-  // iPhone вернул UDID во фрагменте адреса: #udid=...&product=...&version=...
-  var p = new URLSearchParams(location.hash.slice(1));
-  var udid = p.get("udid");
-  if (udid && /^[0-9A-Fa-f-]{25,40}$/.test(udid)) {
-    try { sessionStorage.setItem("nailsign.udid", udid); } catch (e) {}
-    history.replaceState(null, "", location.pathname); // убираем UDID из адреса
-    var out = document.getElementById("udidOut");
+  // ---------- вспомогательное ----------
+  var logEl = $("log");
+  function log(msg, cls){
+    logEl.hidden = false;
+    var d = document.createElement("div");
+    if (cls) d.className = cls;
+    d.textContent = msg;
+    logEl.appendChild(d);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function unlock(id, on){ $(id).classList.toggle("off", !on); }
+
+  // ---------- шаг 1: UDID ----------
+  var btn = $("getUdid");
+  if (!api) { $("noapi").hidden = false; btn.setAttribute("aria-disabled", "true"); }
+  else btn.href = api + "/udid.mobileconfig";
+
+  var hp = new URLSearchParams(location.hash.slice(1));
+  var hUdid = hp.get("udid");
+  if (hUdid && /^[0-9A-Fa-f-]{25,40}$/.test(hUdid)) {
+    savePrefs({ udid: hUdid, product: hp.get("product") || "" });
+    history.replaceState(null, "", location.pathname);
+    prefs = readPrefs();
+  }
+  var udid = prefs.udid;
+  if (udid) {
+    var out = $("udidOut");
     out.hidden = false;
-    out.innerHTML = "UDID получен: <code></code>" + (p.get("product") ? " · " + p.get("product") : "");
-    out.querySelector("code").textContent = udid;
-    document.getElementById("s1").classList.add("done");
+    out.textContent = "UDID получен: " + udid + (prefs.product ? " · " + prefs.product : "");
+    $("s1").classList.add("done");
     btn.textContent = "Получить заново";
+    unlock("s2", true); unlock("s3", true);
   }
+  if (prefs.email) $("email").value = prefs.email;
+
+  // ---------- выбор IPA ----------
+  var radios = document.querySelectorAll('input[name=src]');
+  radios.forEach(function(r){ r.addEventListener("change", function(){
+    $("ipaFile").hidden = (document.querySelector('input[name=src]:checked').value !== "file");
+  }); });
+  function checkReady(){ $("go").disabled = !(udid && $("email").value && $("pass").value); }
+  ["email","pass"].forEach(function(id){ $(id).addEventListener("input", checkReady); });
+  checkReady();
+
+  // ---------- 2FA ----------
+  var twofaResolve = null;
+  function askTwoFactor(paramsJson){
+    var p = JSON.parse(paramsJson);
+    var card = $("twofa");
+    card.hidden = false;
+    $("code").value = "";
+    $("twofaText").textContent = (p.lastError ? "Ошибка: " + p.lastError + ". " : "") +
+      (p.sms ? "Код отправлен по SMS." : "Код отправлен на твои устройства Apple.");
+    var list = $("smsList"); list.innerHTML = "";
+    (p.numbers || []).forEach(function(n){
+      if (n.id === p.selectedNumberId) return;
+      var b = document.createElement("button");
+      b.className = "btn ghost";
+      b.textContent = "Отправить SMS на " + n.numberWithDialCode;
+      b.onclick = function(){ done({ sms: n.id }); };
+      list.appendChild(b);
+    });
+    card.scrollIntoView({ behavior: "smooth" });
+    return new Promise(function(resolve){ twofaResolve = resolve; });
+  }
+  function done(obj){
+    $("twofa").hidden = true;
+    var r = twofaResolve; twofaResolve = null;
+    if (r) r(JSON.stringify(obj));
+  }
+  $("codeSend").onclick = function(){ var c = $("code").value.trim(); if (c) done({ submit: c }); };
+  $("codeDevices").onclick = function(){ done("devices"); };
+  $("codeResend").onclick = function(){ done("resend"); };
+  $("codeAbort").onclick = function(){ done("abort"); };
+
+  // ---------- wasm ----------
+  var wasm = null;
+  async function loadWasm(){
+    if (wasm) return wasm;
+    var mod;
+    try { mod = await import("./wasm/nailsign_wasm.js"); await mod.default(); }
+    catch (e) { throw new Error("Подписывающий модуль не загрузился. Он ещё не собран или браузер его не тянет (" + e.message + ")."); }
+    wasm = mod; return mod;
+  }
+
+  async function getIpaBytes(){
+    var src = document.querySelector('input[name=src]:checked').value;
+    if (src === "file") {
+      var f = $("ipaFile").files[0];
+      if (!f) throw new Error("Выбери IPA-файл.");
+      return new Uint8Array(await f.arrayBuffer());
+    }
+    var r = await fetch("app/nailsign.ipa");
+    if (!r.ok) throw new Error("Готовый nailsign.ipa ещё не опубликован на сайте. Выбери «Свой IPA-файл».");
+    return new Uint8Array(await r.arrayBuffer());
+  }
+
+  function hex16(){ return Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function(b){ return b.toString(16).padStart(2,"0"); }).join(""); }
+
+  async function upload(bytes, meta){
+    var id = hex16(), CH = 20 * 1024 * 1024, n = Math.ceil(bytes.length / CH);
+    for (var i = 0; i < n; i++) {
+      log("Загрузка " + (i + 1) + "/" + n + "…");
+      var r = await fetch(api + "/ipa/" + id + "/" + i, { method: "PUT", body: bytes.subarray(i * CH, (i + 1) * CH) });
+      if (!r.ok) throw new Error("Не удалось загрузить часть " + (i + 1) + ": HTTP " + r.status);
+    }
+    var d = await fetch(api + "/ipa/" + id + "/done", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ size: bytes.length, chunks: n, bundleId: meta.bundleId, version: meta.version, title: meta.title }) });
+    if (!d.ok) throw new Error("Сервер не принял метаданные: HTTP " + d.status + " " + (await d.text()));
+    return (await d.json()).manifest;
+  }
+
+  // ---------- главный сценарий ----------
+  $("go").onclick = async function(){
+    var goBtn = $("go"); goBtn.disabled = true;
+    logEl.innerHTML = ""; $("install").hidden = true;
+    var email = $("email").value.trim(), pass = $("pass").value;
+    try {
+      savePrefs({ email: email });
+      log("Загружаю подписывающий модуль…");
+      var m = await loadWasm();
+      log("Читаю IPA…");
+      var ipa = await getIpaBytes();
+      log("Размер IPA: " + (ipa.length / 1048576).toFixed(1) + " МБ");
+      log("Вход в Apple ID, подпись… (это может занять несколько минут)");
+      var device = "nailsign " + (prefs.product || "iPhone");
+      var res = await m.sign_ipa(email, pass, ipa, udid, device,
+        api + "/p/", anisette, $("revoke").checked, askTwoFactor);
+      $("pass").value = "";
+      var meta = { bundleId: res.bundle_id, version: res.version, title: res.name };
+      var signed = res.take_ipa();
+      log("Подписано: " + meta.bundleId + " " + meta.version + " (" + (signed.length / 1048576).toFixed(1) + " МБ)", "okc");
+      var manifest = await upload(signed, meta);
+      $("install").href = "itms-services://?action=download-manifest&url=" + encodeURIComponent(manifest);
+      $("install").hidden = false;
+      unlock("s4", true); $("s3").classList.add("done"); $("s4").classList.add("done");
+      $("installText").textContent = "Готово. Нажми кнопку ниже и подтверди установку. Ссылка действует 15 минут. Если приложение не запускается: Настройки → Конфиденциальность и безопасность → Режим разработчика, и Основные → VPN и управление устройством → довериться разработчику.";
+      log("Готово к установке.", "okc");
+    } catch (e) {
+      log("Ошибка: " + (e && e.message ? e.message : e), "err");
+    } finally {
+      $("pass").value = ""; checkReady();
+    }
+  };
+
+  $("forget").onclick = function(e){ e.preventDefault(); clearPrefs(); location.reload(); };
 })();
 </script>
 </body>

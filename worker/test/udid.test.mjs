@@ -98,4 +98,64 @@ assert.equal(seen.init.headers.get("origin"), null);
 assert.equal(rOk.headers.get("set-cookie"), null);
 assert.equal(rOk.headers.get("access-control-allow-origin"), "https://davidsigmaboy.github.io");
 
+// ---------- хранилище IPA и manifest ----------
+import { buildManifest } from "../src/index.js";
+const store = new Map();
+const kv = {
+  async put(k, v) { store.set(k, typeof v === "string" ? Buffer.from(v) : Buffer.from(v)); },
+  async get(k, opt) {
+    const b = store.get(k); if (!b) return null;
+    if (opt?.type === "json") return JSON.parse(b.toString());
+    if (opt?.type === "stream") return new Blob([b]).stream();
+    return b.toString();
+  },
+};
+const pending = [];
+const ctx = { waitUntil: (p) => pending.push(p) };
+const kenv = { IPA: kv, ALLOWED_ORIGIN: "https://davidsigmaboy.github.io" };
+const id = "0123456789abcdef0123456789abcdef";
+const goodOrigin = { origin: "https://davidsigmaboy.github.io" };
+
+const c0 = Buffer.from("AAAA"), c1 = Buffer.from("BBBBBB");
+for (const [n, c] of [[0, c0], [1, c1]]) {
+  const r = await worker.fetch(new Request(`https://api.test/ipa/${id}/${n}`, { method: "PUT", body: c, headers: goodOrigin }), kenv, ctx);
+  assert.equal(r.status, 200);
+}
+// чужой origin нельзя
+const rb = await worker.fetch(new Request(`https://api.test/ipa/${id}/0`, { method: "PUT", body: c0, headers: { origin: "https://evil.com" } }), kenv, ctx);
+assert.equal(rb.status, 403);
+// плохой id
+const ri = await worker.fetch(new Request(`https://api.test/ipa/../x/0`, { method: "PUT", body: c0 }), kenv, ctx);
+assert.notEqual(ri.status, 200);
+
+// до done скачать нельзя
+assert.equal((await worker.fetch(new Request(`https://api.test/ipa/${id}.ipa`), kenv, ctx)).status, 404);
+
+// плохие метаданные
+const rm = await worker.fetch(new Request(`https://api.test/ipa/${id}/done`, { method: "POST", headers: goodOrigin, body: JSON.stringify({ size: 10, chunks: 2, bundleId: "<x>", version: "1", title: "t" }) }), kenv, ctx);
+assert.equal(rm.status, 400);
+
+const rd = await worker.fetch(new Request(`https://api.test/ipa/${id}/done`, { method: "POST", headers: goodOrigin, body: JSON.stringify({ size: 10, chunks: 2, bundleId: "com.nailsign.app.TEAM1", version: "1.2", title: "nail & sign" }) }), kenv, ctx);
+assert.equal(rd.status, 200);
+assert.equal((await rd.json()).manifest, `https://api.test/m/${id}.plist`);
+
+// manifest
+const rman = await worker.fetch(new Request(`https://api.test/m/${id}.plist`), kenv, ctx);
+const man = await rman.text();
+assert.match(man, new RegExp(`<string>https://api\\.test/ipa/${id}\\.ipa</string>`));
+assert.match(man, /software-package/);
+assert.match(man, /nail &amp; sign/);                // экранирование
+assert.match(man, /com\.nailsign\.app\.TEAM1/);
+
+// IPA = куски подряд, нужный Content-Length
+const rip = await worker.fetch(new Request(`https://api.test/ipa/${id}.ipa`), kenv, ctx);
+assert.equal(rip.headers.get("content-length"), "10");
+assert.equal(Buffer.from(await rip.arrayBuffer()).toString(), "AAAABBBBBB");
+await Promise.all(pending);
+const rh = await worker.fetch(new Request(`https://api.test/ipa/${id}.ipa`, { method: "HEAD" }), kenv, ctx);
+assert.equal(rh.status, 200);
+
+// без хранилища -> 503
+assert.equal((await worker.fetch(new Request(`https://api.test/ipa/${id}.ipa`), {}, ctx)).status, 503);
+
 console.log("all worker tests passed");
