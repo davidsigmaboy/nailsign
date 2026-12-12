@@ -104,6 +104,12 @@
         <li><b>Поставь LocalDevVPN</b>
           Бесплатное приложение из App Store. Оно создаёт локальную «петлю», благодаря которой iPhone подписывает приложения сам, без компьютера.
           <span class="muted">Открой App Store и найди «LocalDevVPN».</span></li>
+        <li><b>Получи pairing-файл</b>
+          Это «разрешение» от самого iPhone, по которому он принимает установку от «компьютера». Сайт и приложение создать его не могут: его делает только доверенный компьютер по кабелю, один раз. Файл получается так: подключи iPhone кабелем, нажми «Доверять», запусти
+          <a href="https://github.com/jkcoxson/idevice_pair" style="color:var(--accent)">idevice_pair</a>
+          (или JitterbugPair из
+          <a href="https://docs.sidestore.io/docs/advanced/alternative" style="color:var(--accent)">документации SideStore</a>)
+          и сохрани файл <code>.mobiledevicepairing</code>. Перекинь его на телефон (AirDrop, iCloud) и укажи в SideStore при первом входе. Если файл превратился в <code>.txt</code>, заархивируй его перед отправкой. Можно попросить друга с компьютером.</li>
         <li><b>Скачай nailsign.ipa</b>
           <a class="btn" id="dl" href="https://github.com/davidsigmaboy/nailsign/releases/latest/download/nailsign.ipa">Скачать nailsign.ipa</a>
           <a class="btn ghost" id="open" href="sidestore://install?url=https%3A%2F%2Fgithub.com%2Fdavidsigmaboy%2Fnailsign%2Freleases%2Flatest%2Fdownload%2Fnailsign.ipa">Открыть в SideStore (если установлен)</a></li>
