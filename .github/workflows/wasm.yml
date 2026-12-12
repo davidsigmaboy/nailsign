@@ -1,0 +1,41 @@
+name: Build wasm signer
+
+on:
+  push:
+    branches: [main]
+    paths: ['wasm/**', '.github/workflows/wasm.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup update stable
+          rustup target add wasm32-unknown-unknown
+          rustc --version
+
+      - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: latest
+
+      - name: Build
+        working-directory: wasm
+        run: |
+          set -o pipefail
+          wasm-pack build --target web --release --out-dir pkg 2>&1 | tee build.log
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: nailsign-wasm
+          path: wasm/pkg
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: wasm-build-log
+          path: wasm/build.log

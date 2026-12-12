@@ -1,0 +1,223 @@
+//! nailsign-wasm: вход в Apple ID, регистрация UDID, подпись IPA и упаковка обратно в IPA.
+//! Всё выполняется в браузере. Сетевые запросы к Apple идут через прокси (worker, путь /p/).
+//!
+//! ВАЖНО: этот код ещё ни разу не собирался. Правится по ошибкам CI (.github/workflows/wasm.yml).
+
+use std::io::{Cursor, Write};
+use std::path::{Path, PathBuf};
+
+use isideload::{
+    anisette::remote_v3::RemoteV3AnisetteProvider,
+    auth::apple_account::{AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse},
+    dev::{developer_session::DeveloperSession, devices::DevicesApi},
+    sideload::{
+        SideloaderBuilder, TeamSelection,
+        builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior},
+    },
+    util::{
+        callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox},
+        storage::InMemoryStorage,
+    },
+};
+use rootcause::prelude::*;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::JsFuture;
+
+/// js_sys::Function не Send/Sync, а isideload этого требует. В браузере поток один, так что это безопасно.
+struct SendSync<T>(T);
+unsafe impl<T> Send for SendSync<T> {}
+unsafe impl<T> Sync for SendSync<T> {}
+
+#[wasm_bindgen(start)]
+pub fn start() {
+    console_error_panic_hook::set_once();
+}
+
+fn js_err(e: Report) -> JsError {
+    JsError::new(&format!("{e:?}"))
+}
+
+/// Разбор ответа JS-колбэка 2FA (строка JSON):
+///   {"submit":"123456"} | {"sms":<id>} | "devices" | "resend" | "abort"
+fn parse_2fa_response(v: JsValue) -> Result<TwoFactorCallbackResponse, Report> {
+    let s = v
+        .as_string()
+        .ok_or_else(|| report!("2FA callback must return a JSON string"))?;
+    let j: serde_json::Value =
+        serde_json::from_str(&s).map_err(|e| report!("bad 2FA json: {e}"))?;
+    if let Some(code) = j.get("submit").and_then(|x| x.as_str()) {
+        return Ok(TwoFactorCallbackResponse::SubmitCode(code.to_string()));
+    }
+    if let Some(id) = j.get("sms").and_then(|x| x.as_u64()) {
+        return Ok(TwoFactorCallbackResponse::SendSms(id as u32));
+    }
+    Ok(match j.as_str() {
+        Some("devices") => TwoFactorCallbackResponse::SendToDevices,
+        Some("resend") => TwoFactorCallbackResponse::ResendCode,
+        _ => TwoFactorCallbackResponse::Abort,
+    })
+}
+
+/// Подписать IPA и вернуть байты подписанного IPA.
+///
+/// - `ipa`: байты исходного IPA
+/// - `udid`: UDID устройства (из шага 1)
+/// - `proxy_url`: например "https://nailsign.davidik.workers.dev/p/" (к нему добавится закодированный URL Apple)
+/// - `anisette_url`: адрес anisette v3 сервера
+/// - `revoke_certs`: true, если при лимите сертификатов можно отозвать старые
+///   (сломает другие приложения, подписанные этим аккаунтом)
+/// - `on_two_factor`: JS-функция (paramsJson: string) => Promise<string>, формат ответа см. parse_2fa_response
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub async fn sign_ipa(
+    email: String,
+    password: String,
+    ipa: Vec<u8>,
+    udid: String,
+    device_name: String,
+    proxy_url: String,
+    anisette_url: String,
+    revoke_certs: bool,
+    on_two_factor: js_sys::Function,
+) -> Result<Vec<u8>, JsError> {
+    sign_ipa_inner(
+        email,
+        password,
+        ipa,
+        udid,
+        device_name,
+        proxy_url,
+        anisette_url,
+        revoke_certs,
+        on_two_factor,
+    )
+    .await
+    .map_err(js_err)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn sign_ipa_inner(
+    email: String,
+    password: String,
+    ipa: Vec<u8>,
+    udid: String,
+    device_name: String,
+    proxy_url: String,
+    anisette_url: String,
+    revoke_certs: bool,
+    on_two_factor: js_sys::Function,
+) -> Result<Vec<u8>, Report> {
+    // 1) Вход в Apple ID
+    let cb = SendSync(on_two_factor);
+    let two_factor = move |params: TwoFactorCallbackParams| {
+        let f = SendSync(cb.0.clone());
+        async move {
+            let json = serde_json::to_string(&params).map_err(|e| report!("2FA params: {e}"))?;
+            let ret = f
+                .0
+                .call1(&JsValue::NULL, &JsValue::from_str(&json))
+                .map_err(|e| report!("2FA callback failed: {e:?}"))?;
+            let resolved = JsFuture::from(js_sys::Promise::resolve(&ret))
+                .await
+                .map_err(|e| report!("2FA callback rejected: {e:?}"))?;
+            parse_2fa_response(resolved)
+        }
+    };
+
+    let provider = RemoteV3AnisetteProvider::new(
+        &anisette_url,
+        Box::new(InMemoryStorage::new()),
+        "0".to_string(),
+    )?;
+
+    let mut account = AppleAccount::builder(&email)
+        .anisette_provider(provider)
+        .proxy_url(Some(proxy_url))
+        .login(&password, two_factor)
+        .await?;
+
+    let dev_session = DeveloperSession::from_account(&mut account).await?;
+
+    // 2) Sideloader: сертификат, App ID, профиль
+    let max_certs = if revoke_certs {
+        MaxCertsBehavior::<MaxCertsCallbackBox>::Revoke
+    } else {
+        MaxCertsBehavior::<MaxCertsCallbackBox>::Error
+    };
+
+    let mut sideloader =
+        SideloaderBuilder::<MaxCertsCallbackBox, ExtensionsBehaviorCallbackBox>::new(
+            dev_session,
+            email.clone(),
+        )
+        .team_selection(TeamSelection::First)
+        .max_certs_behavior(max_certs)
+        .storage(Box::new(InMemoryStorage::new()))
+        .machine_name("nailsign".to_string())
+        .extensions_behavior(ExtensionsBehaviorSelection::Fixed(
+            ExtensionsBehavior::ReuseMain,
+        ))
+        .build();
+
+    let team = sideloader.get_team().await?;
+
+    // 3) Регистрируем UDID в аккаунте (при установке по USB это делает isideload, при подписи без установки нет)
+    sideloader
+        .get_dev_session()
+        .ensure_device_registered(&team, &device_name, &udid, None)
+        .await?;
+
+    // 4) Подпись в виртуальной файловой системе
+    isideload_vfs::fs::create_dir_all("/nailsign")?;
+    isideload_vfs::fs::write("/nailsign/in.ipa", &ipa)?;
+
+    let (signed_app, _special) = sideloader
+        .sign_app(
+            PathBuf::from("/nailsign/in.ipa"),
+            Some(team),
+            false,
+            None::<fn(f32) -> std::future::Ready<()>>,
+            None,
+            None,
+        )
+        .await?;
+
+    // 5) Упаковка подписанного .app обратно в IPA
+    pack_ipa(&signed_app)
+}
+
+fn pack_ipa(app_dir: &Path) -> Result<Vec<u8>, Report> {
+    let parent = app_dir
+        .parent()
+        .ok_or_else(|| report!("signed app has no parent dir"))?
+        .to_path_buf();
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .unix_permissions(0o755);
+    zip.add_directory("Payload/", opts)?;
+    add_dir(&mut zip, &parent, app_dir, opts)?;
+    Ok(zip.finish()?.into_inner())
+}
+
+fn add_dir(
+    zip: &mut zip::ZipWriter<Cursor<Vec<u8>>>,
+    root: &Path,
+    dir: &Path,
+    opts: zip::write::SimpleFileOptions,
+) -> Result<(), Report> {
+    let rel = dir.strip_prefix(root)?.to_string_lossy().replace('\\', "/");
+    zip.add_directory(format!("Payload/{rel}/"), opts)?;
+    for entry in isideload_vfs::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            add_dir(zip, root, &path, opts)?;
+        } else {
+            let rel = path.strip_prefix(root)?.to_string_lossy().replace('\\', "/");
+            zip.start_file(format!("Payload/{rel}"), opts)?;
+            zip.write_all(&isideload_vfs::fs::read(&path)?)?;
+        }
+    }
+    Ok(())
+}
