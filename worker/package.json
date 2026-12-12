@@ -1,0 +1,9 @@
+{
+  "name": "nailsign-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/udid.test.mjs",
+    "deploy": "wrangler deploy"
+  }
+}

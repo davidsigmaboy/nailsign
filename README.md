@@ -41,3 +41,15 @@ GitHub → Actions → **Build nailsign IPA** → Run workflow.
 - Для работы SideStore нужен pairing-файл и loopback-VPN (StosVPN/LocalDevVPN).
 - Бесплатный Apple ID: подпись живёт 7 дней, автообновление в фоне.
 - TrollStore работает только на определённых версиях iOS.
+
+## Сервер (установка из Safari)
+
+`worker/` — тонкий Cloudflare Worker. Сейчас он отдаёт `.mobileconfig` и принимает UDID (этап 1). Пароли Apple ID он не обрабатывает.
+
+1. Зарегистрируйся на cloudflare.com (бесплатно).
+2. Создай API-токен с правом «Edit Cloudflare Workers» и скопируй Account ID.
+3. В репо: Settings → Secrets and variables → Actions → добавь `CLOUDFLARE_API_TOKEN` и `CLOUDFLARE_ACCOUNT_ID`.
+4. Запусти Actions → **Deploy worker**. Адрес будет вида `https://nailsign-api.<аккаунт>.workers.dev`.
+5. Впиши его в `site/config.js` и запушь.
+
+Дальше: вход в Apple ID, подпись в браузере, установка через `itms-services`.

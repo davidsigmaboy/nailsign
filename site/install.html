@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>nailsign: установка из Safari</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b12">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  :root{--bg:#0b0b12;--card:#14141f;--line:#26263a;--text:#f2f2f7;--muted:#9a9ab0;--accent:#ff4fa3;--accent2:#7a5cff;--ok:#3ddc97;--warn:#ffb84d}
+  @media (prefers-color-scheme: light){:root{--bg:#f5f5fa;--card:#fff;--line:#e3e3ee;--text:#14141f;--muted:#62627a}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+    padding:max(16px,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom))}
+  main{max-width:560px;margin:0 auto}
+  h1{font-size:26px;margin:20px 0 4px}
+  a{color:var(--accent)}
+  .muted{color:var(--muted);font-size:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0}
+  .card.done{border-color:var(--ok)}
+  .card.off{opacity:.55}
+  h2{font-size:17px;margin:0 0 8px;display:flex;gap:10px;align-items:center}
+  .n{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
+    font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+  .done .n{background:var(--ok)}
+  .btn{display:block;text-align:center;text-decoration:none;cursor:pointer;border:0;width:100%;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font:600 17px inherit;border-radius:14px;padding:14px;margin-top:10px}
+  .btn[aria-disabled=true]{opacity:.45;pointer-events:none}
+  code{background:rgba(127,127,160,.18);padding:1px 6px;border-radius:6px;font-size:13px;word-break:break-all}
+  .warn{color:var(--warn)}
+</style>
+</head>
+<body>
+<main>
+  <a href="./" class="muted">← на главную</a>
+  <h1>Установка из Safari <span class="muted">(бета)</span></h1>
+  <p class="muted">Без компьютера и без pairing-файла: нужен только UDID, который iPhone выдаёт сам.</p>
+
+  <div class="card warn-card" id="noapi" hidden>
+    <p class="warn" style="margin:0"><b>Сервер ещё не подключён.</b>
+      Задеплой Worker (см. README → «Сервер») и впиши его адрес в <code>site/config.js</code>.</p>
+  </div>
+
+  <section class="card" id="s1">
+    <h2><span class="n">1</span> Узнать UDID</h2>
+    <p class="muted" style="margin:0">Скачается профиль. Открой Настройки → «Профиль загружен» → Установить. iPhone вернёт тебя сюда с UDID. Профиль ничего не меняет в системе, его можно удалить сразу после.</p>
+    <p id="udidOut" class="muted" hidden></p>
+    <a class="btn" id="getUdid" href="#">Получить UDID</a>
+  </section>
+
+  <section class="card off" id="s2">
+    <h2><span class="n">2</span> Войти в Apple ID <span class="muted">· скоро</span></h2>
+    <p class="muted" style="margin:0">Вход в Apple, получение сертификата и профиля для твоего UDID. Пока в разработке.</p>
+  </section>
+
+  <section class="card off" id="s3">
+    <h2><span class="n">3</span> Подписать nailsign <span class="muted">· скоро</span></h2>
+    <p class="muted" style="margin:0">Подпись IPA прямо в браузере.</p>
+  </section>
+
+  <section class="card off" id="s4">
+    <h2><span class="n">4</span> Установить <span class="muted">· скоро</span></h2>
+    <p class="muted" style="margin:0">Установка из Safari через <code>itms-services</code>.</p>
+  </section>
+
+  <p class="muted">UDID хранится только в памяти этой вкладки. Пароль Apple ID этот сайт не запрашивает, пока этап 2 не готов.</p>
+</main>
+<script src="config.js"></script>
+<script>
+(function(){
+  var api = (window.NAILSIGN_API || "").replace(/\/$/, "");
+  var btn = document.getElementById("getUdid");
+
+  if (!api) {
+    document.getElementById("noapi").hidden = false;
+    btn.setAttribute("aria-disabled", "true");
+  } else {
+    btn.href = api + "/udid.mobileconfig";
+  }
+
+  // iPhone вернул UDID во фрагменте адреса: #udid=...&product=...&version=...
+  var p = new URLSearchParams(location.hash.slice(1));
+  var udid = p.get("udid");
+  if (udid && /^[0-9A-Fa-f-]{25,40}$/.test(udid)) {
+    try { sessionStorage.setItem("nailsign.udid", udid); } catch (e) {}
+    history.replaceState(null, "", location.pathname); // убираем UDID из адреса
+    var out = document.getElementById("udidOut");
+    out.hidden = false;
+    out.innerHTML = "UDID получен: <code></code>" + (p.get("product") ? " · " + p.get("product") : "");
+    out.querySelector("code").textContent = udid;
+    document.getElementById("s1").classList.add("done");
+    btn.textContent = "Получить заново";
+  }
+})();
+</script>
+</body>
+</html>

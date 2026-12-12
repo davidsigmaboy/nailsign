@@ -1,0 +1,7 @@
+name = "nailsign-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+SITE_URL = "https://davidsigmaboy.github.io/nailsign/install.html"
+ALLOWED_ORIGIN = "https://davidsigmaboy.github.io"
