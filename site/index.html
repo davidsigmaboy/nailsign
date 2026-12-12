@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>nailsign</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="nailsign: подпись и установка IPA прямо на iPhone, без компьютера.">
+<meta name="theme-color" content="#0b0b12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="nailsign">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<style>
+  :root{
+    --bg:#0b0b12; --card:#14141f; --line:#26263a; --text:#f2f2f7; --muted:#9a9ab0;
+    --accent:#ff4fa3; --accent2:#7a5cff; --ok:#3ddc97; --warn:#ffb84d;
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#f5f5fa; --card:#fff; --line:#e3e3ee; --text:#14141f; --muted:#62627a; }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+    padding:max(16px,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom));
+  }
+  main{max-width:560px;margin:0 auto}
+  header{text-align:center;padding:28px 0 8px}
+  header img{width:88px;height:88px;border-radius:20px;box-shadow:0 8px 30px rgba(255,79,163,.35)}
+  h1{margin:14px 0 4px;font-size:32px;letter-spacing:-.5px}
+  .sub{color:var(--muted);margin:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:16px 0}
+  h2{font-size:18px;margin:0 0 10px}
+  .btn{
+    display:block;width:100%;text-align:center;text-decoration:none;cursor:pointer;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    color:#fff;font-weight:600;font-size:17px;border:0;border-radius:14px;padding:14px 16px;margin:10px 0 0;
+  }
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text);font-weight:500}
+  .btn[aria-disabled=true]{opacity:.45;pointer-events:none}
+  .pill{display:inline-block;font-size:13px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+  .pill.ok{color:var(--ok);border-color:var(--ok)}
+  .pill.warn{color:var(--warn);border-color:var(--warn)}
+  ol.steps{list-style:none;counter-reset:s;margin:0;padding:0}
+  ol.steps>li{counter-increment:s;position:relative;padding:0 0 14px 40px}
+  ol.steps>li::before{
+    content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-weight:700;font-size:14px;
+    display:flex;align-items:center;justify-content:center;
+  }
+  ol.steps b{display:block}
+  .muted{color:var(--muted);font-size:14px}
+  .seg{display:flex;gap:6px;margin:10px 0 0}
+  .seg button{
+    flex:1;font:inherit;font-size:14px;padding:9px 6px;border-radius:12px;cursor:pointer;
+    background:transparent;color:var(--text);border:1px solid var(--line);
+  }
+  .seg button[aria-pressed=true]{border-color:var(--accent);background:rgba(255,79,163,.12)}
+  .path{display:none}.path.on{display:block}
+  .install-hint{display:none}
+  .install-hint.show{display:block}
+  details summary{cursor:pointer;font-weight:600}
+  code{background:rgba(127,127,160,.18);padding:1px 6px;border-radius:6px;font-size:14px}
+  footer{text-align:center;color:var(--muted);font-size:13px;padding:8px 0 0}
+  footer a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icons/icon-512.png" alt="nailsign">
+    <h1>nailsign</h1>
+    <p class="sub">Установка и подпись IPA прямо на iPhone. Без ПК.</p>
+  </header>
+
+  <section class="card install-hint" id="a2hs">
+    <h2>Сначала добавь сайт на экран «Домой»</h2>
+    <p class="muted" style="margin:0">
+      Safari → кнопка «Поделиться» → <b>На экран «Домой»</b>.
+      Так nailsign откроется как приложение и будет работать офлайн.
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Твоя система</h2>
+    <p class="muted" style="margin:0 0 4px">Определил: <b id="detected">…</b>. Если не так — выбери вручную.</p>
+    <div class="seg" id="seg">
+      <button data-p="sidestore" aria-pressed="false">iOS 17.1 – 26</button>
+      <button data-p="troll" aria-pressed="false">iOS 14 – 17.0</button>
+    </div>
+  </section>
+
+  <!-- Путь 1: SideStore + LocalDevVPN (iOS 18 здесь) -->
+  <section class="path" id="path-sidestore">
+    <div class="card">
+      <h2>Установка на iOS 18 <span class="pill ok">работает</span></h2>
+      <ol class="steps">
+        <li><b>Включи режим разработчика</b>
+          Настройки → Конфиденциальность и безопасность → Режим разработчика → вкл. и перезагрузка. На iOS 16+ без этого подписанные приложения не запустятся.</li>
+        <li><b>Поставь LocalDevVPN</b>
+          Бесплатное приложение из App Store. Оно создаёт локальную «петлю», благодаря которой iPhone подписывает приложения сам, без компьютера.
+          <span class="muted">Открой App Store и найди «LocalDevVPN».</span></li>
+        <li><b>Скачай nailsign.ipa</b>
+          <a class="btn" id="dl" href="https://github.com/davidsigmaboy/nailsign/releases/latest/download/nailsign.ipa">Скачать nailsign.ipa</a>
+          <a class="btn ghost" id="open" href="sidestore://install?url=https%3A%2F%2Fgithub.com%2Fdavidsigmaboy%2Fnailsign%2Freleases%2Flatest%2Fdownload%2Fnailsign.ipa">Открыть в SideStore (если установлен)</a></li>
+        <li><b>Войди в Apple ID</b>
+          Вход идёт напрямую в Apple. Нужен anisette-сервер — выбирается в настройках приложения. Включи LocalDevVPN, пока идёт установка.</li>
+        <li><b>Не выключай VPN</b>
+          Автообновление подписи (раз в 7 дней на бесплатном аккаунте) работает, пока LocalDevVPN включён.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2>Что ещё</h2>
+      <p class="muted" style="margin:0">
+        Через встроенный LiveContainer приложения запускаются внутри одной подписи, поэтому лимит «3 приложения» не мешает.
+        Пока это в разработке — смотри статус в
+        <a href="https://github.com/davidsigmaboy/nailsign" style="color:var(--accent)">репозитории</a>.
+      </p>
+    </div>
+  </section>
+
+  <!-- Путь 2: TrollStore -->
+  <section class="path" id="path-troll">
+    <div class="card">
+      <h2>Старые iOS через TrollStore <span class="pill warn">только до 17.0</span></h2>
+      <p class="muted" style="margin:0 0 12px">
+        TrollStore ставит IPA навсегда, без Apple ID и без 7-дневного срока. Но он работает только на определённых версиях iOS (до 17.0), на iOS 18 его установить нельзя.
+      </p>
+      <ol class="steps">
+        <li><b>Установи TrollStore</b>
+          Способ зависит от модели и версии iOS — смотри
+          <a href="https://ios.cfw.guide/installing-trollstore/" style="color:var(--accent)">инструкцию по установке</a>.</li>
+        <li><b>Скачай nailsign.ipa</b>
+          <a class="btn" href="https://github.com/davidsigmaboy/nailsign/releases/latest/download/nailsign.ipa">Скачать nailsign.ipa</a></li>
+        <li><b>Открой через TrollStore</b>
+          Поделиться → TrollStore → Установить.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Частые вопросы</summary>
+      <p><b>Почему сайт сам не подписывает IPA?</b><br>
+        <span class="muted">Сайты в Safari не имеют доступа к подписи и установке приложений. Поэтому сайт — это инструкция и загрузка, а подписывает уже приложение nailsign на устройстве.</span></p>
+      <p><b>Нужен ли компьютер?</b><br>
+        <span class="muted">Нет. Нужны только LocalDevVPN и Apple ID.</span></p>
+      <p><b>Почему 7 дней?</b><br>
+        <span class="muted">Так устроены бесплатные Apple ID. nailsign продлевает подпись сам, пока VPN включён.</span></p>
+    </details>
+  </section>
+
+  <footer>
+    nailsign · <a href="https://github.com/davidsigmaboy/nailsign">GitHub</a> ·
+    не связан с Apple. Используй со своим Apple ID на свой риск.
+  </footer>
+</main>
+
+<script>
+(function(){
+  // Версия iOS из user agent. Приблизительно: Safari на новых iOS может показывать замороженную версию.
+  var ua = navigator.userAgent || "";
+  var m = ua.match(/OS (\d+)[_.](\d+)/);
+  var major = m ? +m[1] : null, minor = m ? +m[2] : 0;
+  var isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+  var label = document.getElementById("detected");
+  var path = "sidestore";
+  if (isIOS && major){
+    label.textContent = "iOS " + major + "." + minor;
+    if (major < 17 || (major === 17 && minor === 0)) path = "troll";
+  } else {
+    label.textContent = isIOS ? "iOS (версия не определена)" : "не iPhone/iPad";
+  }
+
+  function show(p){
+    document.querySelectorAll(".path").forEach(function(el){ el.classList.toggle("on", el.id === "path-" + p); });
+    document.querySelectorAll("#seg button").forEach(function(b){ b.setAttribute("aria-pressed", b.dataset.p === p); });
+  }
+  document.querySelectorAll("#seg button").forEach(function(b){
+    b.addEventListener("click", function(){ show(b.dataset.p); });
+  });
+  show(path);
+
+  // Подсказка «На экран Домой» — только в Safari, не в установленном режиме
+  var standalone = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  if (isIOS && !standalone) document.getElementById("a2hs").classList.add("show");
+
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});
+})();
+</script>
+</body>
+</html>
