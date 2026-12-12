@@ -89,8 +89,32 @@
     <h2>Твоя система</h2>
     <p class="muted" style="margin:0 0 4px">Определил: <b id="detected">…</b>. Если не так — выбери вручную.</p>
     <div class="seg" id="seg">
+      <button data-p="new" aria-pressed="false">iOS 27+</button>
       <button data-p="sidestore" aria-pressed="false">iOS 17.1 – 26</button>
       <button data-p="troll" aria-pressed="false">iOS 14 – 17.0</button>
+    </div>
+  </section>
+
+  <!-- Путь 0: iOS 27+, телефон спаривается сам с собой -->
+  <section class="path" id="path-new">
+    <div class="card">
+      <h2>iOS 27 и новее <span class="pill ok">без компьютера</span></h2>
+      <p class="muted" style="margin:0 0 12px">
+        С iOS 27 iPhone умеет спариваться сам с собой, поэтому pairing-файл с компьютера не нужен.
+        Собственное самоспаривание в nailsign ещё в разработке, а пока можно поставить nailsign через
+        <a href="https://sideinstaller.net/" style="color:var(--accent)">SideInstaller</a>
+        (сторонний проект, не связан с nailsign; проверь его код перед входом в Apple ID).
+      </p>
+      <ol class="steps">
+        <li><b>Включи режим разработчика</b>
+          Настройки → Конфиденциальность и безопасность → Режим разработчика.</li>
+        <li><b>Включи Loopback</b>
+          Бесплатный WireGuard-туннель из App Store (найди «Loopback»). Он замыкает трафик телефона на самого себя.</li>
+        <li><b>Открой SideInstaller</b>
+          Он покажет код, который нужно ввести в окне в Настройках. Так телефон спарится сам с собой.</li>
+        <li><b>Выбери nailsign.ipa</b>
+          <a class="btn" href="https://github.com/davidsigmaboy/nailsign/releases/latest/download/nailsign.ipa">Скачать nailsign.ipa</a></li>
+      </ol>
     </div>
   </section>
 
@@ -179,6 +203,9 @@
   if (isIOS && major){
     label.textContent = "iOS " + major + "." + minor;
     if (major < 17 || (major === 17 && minor === 0)) path = "troll";
+    else if (major >= 27) path = "new";
+    // Начиная с iOS 26 Safari выдаёт замороженную версию (18.x) — точную не определить
+    if (major === 18 && minor >= 6) label.textContent = "iOS 18.6 или новее (Safari скрывает точную версию)";
   } else {
     label.textContent = isIOS ? "iOS (версия не определена)" : "не iPhone/iPad";
   }
