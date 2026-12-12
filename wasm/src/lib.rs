@@ -137,6 +137,9 @@ async fn sign_ipa_inner(
     revoke_certs: bool,
     on_two_factor: js_sys::Function,
 ) -> Result<SignResult, Report> {
+    // 0) В браузере у isideload-vfs нет файловой системы по умолчанию: подключаем чистую, в памяти
+    isideload_vfs::set_vfs(Box::new(isideload_vfs::memory::MemoryVfs::new()));
+
     // 1) Вход в Apple ID
     let cb = SendSync(on_two_factor);
     let two_factor = move |params: TwoFactorCallbackParams| {
@@ -224,8 +227,13 @@ async fn sign_ipa_inner(
     let version = read_version(&signed_app).unwrap_or_else(|| "1.0".to_string());
 
     // 6) Упаковка подписанного .app обратно в IPA
+    let packed = pack_ipa(&signed_app)?;
+
+    // 7) Освобождаем память: выбрасываем виртуальную файловую систему со всеми файлами
+    isideload_vfs::set_vfs(Box::new(isideload_vfs::memory::MemoryVfs::new()));
+
     Ok(SignResult {
-        ipa: pack_ipa(&signed_app)?,
+        ipa: packed,
         bundle_id,
         name,
         version,
