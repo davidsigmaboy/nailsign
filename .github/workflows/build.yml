@@ -6,6 +6,9 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build nailsign.ipa
@@ -53,7 +56,10 @@ jobs:
           path: upstream/SideStore/build/logs/
 
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        # Каждая успешная сборка обновляет релиз: по тегу v* - версионный, иначе - "nightly" (он же "latest" для сайта)
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'nightly' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'nailsign nightly' }}
+          make_latest: true
           files: nailsign.ipa
