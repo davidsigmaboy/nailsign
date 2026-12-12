@@ -223,6 +223,20 @@
   var standalone = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
   if (isIOS && !standalone) document.getElementById("a2hs").classList.add("show");
 
+  // Кнопки скачивания активны только если на GitHub уже есть релиз с nailsign.ipa
+  fetch("https://api.github.com/repos/davidsigmaboy/nailsign/releases/latest")
+    .then(function(r){ if (!r.ok) throw 0; return r.json(); })
+    .then(function(rel){
+      if (!(rel.assets || []).some(function(a){ return a.name === "nailsign.ipa"; })) throw 0;
+    })
+    .catch(function(){
+      document.querySelectorAll('a[href*="releases/latest/download"], #open').forEach(function(a){
+        a.setAttribute("aria-disabled", "true");
+        a.removeAttribute("href");
+        if (a.classList.contains("btn") && !a.classList.contains("ghost")) a.textContent = "nailsign.ipa ещё не собран";
+      });
+    });
+
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});
 })();
 </script>
