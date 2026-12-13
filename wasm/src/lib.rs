@@ -239,12 +239,32 @@ async fn sign_ipa_inner(
     drop(ipa);
     progress("IPA распакован (дальше сертификат, App ID, профиль и сама подпись)");
 
+    // Прогресс самой подписи. Каждый вызов отдаёт управление браузеру (JS возвращает Promise
+    // с setTimeout), иначе страница не перерисовывается и выглядит зависшей.
+    let op = &on_progress;
+    let last = std::cell::Cell::new(-100i32);
+    let sign_progress = |p: f32| {
+        let pct = (p * 100.0) as i32;
+        let emit = pct - last.get() >= 5 || pct >= 100;
+        if emit {
+            last.set(pct);
+        }
+        async move {
+            if emit {
+                let msg = format!("Подпись {}%", pct);
+                if let Ok(ret) = op.call1(&JsValue::NULL, &JsValue::from_str(&msg)) {
+                    let _ = JsFuture::from(js_sys::Promise::resolve(&ret)).await;
+                }
+            }
+        }
+    };
+
     let (signed_app, _special) = sideloader
         .sign_app(
             app_dir,
             Some(team),
             false,
-            None::<fn(f32) -> std::future::Ready<()>>,
+            Some(sign_progress),
             None,
             None,
         )

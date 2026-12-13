@@ -194,7 +194,7 @@
   var STAGES = [
     ["Вход в Apple ID выполнен", 25, 27], ["Сессия разработчика", 28, 30], ["Ключ получен", 31, 33],
     ["Команда разработчика", 35, 37], ["Устройство зарегистрировано", 40, 42], ["Файловая система", 43, 45],
-    ["IPA распакован", 50, 78], ["Подпись выполнена", 80, 82], ["IPA упакован", 85, 87]
+    ["IPA распакован", 50, 55], ["Подпись выполнена", 80, 82], ["IPA упакован", 85, 87]
   ];
   function log(msg, cls){
     if (!logT0) logT0 = Date.now();
@@ -419,7 +419,11 @@
       log("Ключ готов"); setP(8, 24);
       var res = await m.sign_ipa(email, pass, ipa, udid, device,
         api + "/p/", anisette, $("revoke").checked, lw.fast, keyBytes,
-        function(stage){ log("· " + stage); }, askTwoFactor);
+        function(stage){
+          var mm = /^Подпись (\d+)%/.exec(stage);
+          if (mm) { var n = +mm[1]; setP(50 + n * 0.3, 50 + n * 0.3 + 2); log("· " + stage); return new Promise(function(r){ setTimeout(r, 0); }); }
+          log("· " + stage);
+        }, askTwoFactor);
       if (!$("savepass").checked) $("pass").value = "";
       var meta = { bundleId: res.bundle_id, version: res.version, title: res.name };
       var signed = res.take_ipa();
