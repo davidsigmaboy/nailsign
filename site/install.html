@@ -276,7 +276,7 @@
     if (!logT0) logT0 = Date.now();
     for (var k = 0; k < STAGES.length; k++) if (msg.indexOf(STAGES[k][0]) >= 0) { setP(STAGES[k][1], STAGES[k][2]); break; }
     msg = "[" + ((Date.now() - logT0) / 1000).toFixed(1) + " с] [" + Math.floor(P.v) + "%] " + msg;
-    lastLine = msg;
+    lastLine = msg; if (typeof wd !== "undefined" && wd) wd.lastLog = Date.now();
     logEl.hidden = false;
     var d = document.createElement("div");
     if (cls) d.className = cls;
@@ -285,6 +285,17 @@
     if (window.NS_DBG) window.NS_DBG(cls === "err" ? "err" : "log", msg);
     logEl.scrollTop = logEl.scrollHeight;
   }
+  // Сторож: показывает, что страница жива, и отличает «считает» (поток занят) от «ждёт» (нет событий).
+  var wd = { timer: 0, last: 0, lastLog: 0 };
+  function startWatch(){
+    stopWatch(); wd.last = Date.now(); wd.lastLog = Date.now();
+    wd.timer = setInterval(function(){
+      var now = Date.now(), gap = now - wd.last; wd.last = now;
+      if (gap > 3000) { log("⏱ поток был занят вычислением " + (gap / 1000).toFixed(1) + " с (это не зависание, идёт подпись)"); wd.lastLog = now; }
+      else if (now - wd.lastLog > 15000) { log("⏱ жду… последнее событие: " + lastLine.replace(/^\[[^\]]*\]\s*(\[[^\]]*\]\s*)?/, "")); wd.lastLog = now; }
+    }, 1000);
+  }
+  function stopWatch(){ if (wd.timer) clearInterval(wd.timer); wd.timer = 0; }
   function unlock(id, on){ $(id).classList.toggle("off", !on); }
 
   // ---------- шаг 1: UDID ----------
@@ -487,7 +498,7 @@
     var goBtn = $("go"); goBtn.disabled = true;
     logEl.innerHTML = ""; $("install").hidden = true; logT0 = 0; stopP(); P.v = 0; P.cap = 0; setP(1, 3);
     var email = $("email").value.trim(), pass = $("pass").value;
-    var ka = startKeepAlive(); // сразу, пока действует нажатие пользователя (для PiP это обязательно)
+    startWatch(); var ka = startKeepAlive(); // сразу, пока действует нажатие пользователя (для PiP это обязательно)
     try {
       savePrefs({ email: email, pass: $("savepass").checked ? pass : "" });
       log("Загружаю подписывающий модуль…"); setP(1, 5);
@@ -533,7 +544,7 @@
     } finally {
       if (!$("savepass").checked) $("pass").value = ""; checkReady();
       try { await ka; } catch (e) {}
-      stopKeepAlive(); stopP();
+      stopKeepAlive(); stopP(); stopWatch();
     }
   };
 
