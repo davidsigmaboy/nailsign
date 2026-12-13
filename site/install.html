@@ -93,6 +93,7 @@
     <a class="btn" id="install" href="#" hidden>Установить приложение</a>
   </section>
 
+  <p class="muted" id="ver">версия …</p>
   <p class="muted"><a href="#" id="forget">Забыть сохранённые данные</a> (UDID и почта хранятся в cookie на этом устройстве; пароль не хранится никогда).</p>
 </main>
 
@@ -201,11 +202,20 @@
   $("codeAbort").onclick = function(){ done("abort"); };
 
   // ---------- wasm ----------
-  var wasm = null;
+  var wasm = null, buildV = "dev";
+  // версия сборки всегда берётся без кэша; по ней же подписываются адреса модуля, чтобы Safari не показывал старый
+  fetch("build.json", { cache: "no-store" }).then(function(r){ return r.json(); }).then(function(b){
+    buildV = b.v; $("ver").textContent = "версия " + b.v + " · " + b.t;
+  }).catch(function(){ $("ver").textContent = "версия неизвестна"; });
   async function loadWasm(){
     if (wasm) return wasm;
     var mod;
-    try { mod = await import("./wasm/nailsign_wasm.js"); await mod.default(); }
+    try {
+      var b = await (await fetch("build.json", { cache: "no-store" })).json();
+      buildV = b.v;
+      mod = await import("./wasm/nailsign_wasm.js?v=" + b.v);
+      await mod.default({ module_or_path: "./wasm/nailsign_wasm_bg.wasm?v=" + b.v });
+    }
     catch (e) { throw new Error("Подписывающий модуль не загрузился. Он ещё не собран или браузер его не тянет (" + e.message + ")."); }
     wasm = mod; return mod;
   }
@@ -217,7 +227,7 @@
       if (!f) throw new Error("Выбери IPA-файл.");
       return new Uint8Array(await f.arrayBuffer());
     }
-    var r = await fetch("app/nailsign.ipa");
+    var r = await fetch("app/nailsign.ipa?v=" + buildV, { cache: "no-store" });
     if (!r.ok) throw new Error("Готовый nailsign.ipa ещё не опубликован на сайте. Выбери «Свой IPA-файл».");
     return new Uint8Array(await r.arrayBuffer());
   }

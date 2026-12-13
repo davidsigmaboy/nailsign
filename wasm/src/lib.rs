@@ -202,13 +202,14 @@ async fn sign_ipa_inner(
         .ensure_device_registered(&team, &device_name, &udid, None)
         .await?;
 
-    // 4) Подпись в виртуальной файловой системе
-    isideload_vfs::fs::create_dir_all("/nailsign")?;
-    isideload_vfs::fs::write("/nailsign/in.ipa", &ipa)?;
+    // 4) Подпись в виртуальной файловой системе.
+    // Распаковку делаем сами: штатная в isideload использует настоящую ФС, а в браузере её нет.
+    let app_dir = extract_ipa(&ipa)?;
+    drop(ipa);
 
     let (signed_app, _special) = sideloader
         .sign_app(
-            PathBuf::from("/nailsign/in.ipa"),
+            app_dir,
             Some(team),
             false,
             None::<fn(f32) -> std::future::Ready<()>>,
@@ -248,6 +249,69 @@ fn read_version(app_dir: &Path) -> Option<String> {
         .or_else(|| d.get("CFBundleVersion"))
         .and_then(|x| x.as_string())
         .map(|s| s.to_string())
+}
+
+/// Распаковать IPA в виртуальную ФС и вернуть путь к единственной папке Payload/*.app
+fn extract_ipa(ipa: &[u8]) -> Result<PathBuf, Report> {
+    use std::io::Read;
+
+    let root = PathBuf::from("/work");
+    isideload_vfs::fs::create_dir_all(&root)?;
+
+    let mut archive = zip::ZipArchive::new(Cursor::new(ipa))
+        .map_err(|e| report!("Не удалось открыть IPA как zip: {e}"))?;
+    let mut links: Vec<(PathBuf, String)> = Vec::new();
+
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| report!("Ошибка чтения записи {i} в IPA: {e}"))?;
+        // enclosed_name отбрасывает опасные пути вида ../
+        let Some(rel) = entry.enclosed_name() else { continue };
+        let out = root.join(rel);
+
+        if entry.is_dir() {
+            isideload_vfs::fs::create_dir_all(&out)?;
+            continue;
+        }
+        if let Some(parent) = out.parent() {
+            isideload_vfs::fs::create_dir_all(parent)?;
+        }
+        let mut data = Vec::with_capacity(entry.size() as usize);
+        entry.read_to_end(&mut data)?;
+
+        // символические ссылки отложим: в памяти ссылка возможна только на уже существующий файл
+        if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
+            links.push((out, String::from_utf8_lossy(&data).to_string()));
+            continue;
+        }
+        isideload_vfs::fs::write(&out, &data)?;
+    }
+
+    // ссылки на файлы заменяем копиями; ссылки на папки пропускаем (в iOS-приложениях их почти не бывает)
+    for (link, target) in links {
+        let resolved = link.parent().unwrap_or(&root).join(&target);
+        if let Ok(data) = isideload_vfs::fs::read(&resolved) {
+            isideload_vfs::fs::write(&link, &data)?;
+        }
+    }
+
+    let payload = root.join("Payload");
+    let mut apps = Vec::new();
+    for entry in isideload_vfs::fs::read_dir(&payload)
+        .map_err(|e| report!("В IPA нет папки Payload: {e}"))?
+    {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() && path.extension().is_some_and(|e| e == "app") {
+            apps.push(path);
+        }
+    }
+    match apps.len() {
+        1 => Ok(apps.remove(0)),
+        0 => Err(report!("В Payload нет папки .app")),
+        _ => Err(report!("В Payload несколько папок .app, поддерживается одна")),
+    }
 }
 
 fn pack_ipa(app_dir: &Path) -> Result<Vec<u8>, Report> {

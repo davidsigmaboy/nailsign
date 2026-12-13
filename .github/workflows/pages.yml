@@ -52,6 +52,8 @@ jobs:
           mkdir -p site/app
           gh release download nightly -p nailsign.ipa -D site/app --clobber
 
+      - name: Stamp build version
+        run: echo "{\"v\":\"${GITHUB_SHA::7}\",\"t\":\"$(date -u +%Y-%m-%dT%H:%MZ)\"}" > site/build.json
       - run: rm -f site/wasm/.gitignore site/wasm/package.json || true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
