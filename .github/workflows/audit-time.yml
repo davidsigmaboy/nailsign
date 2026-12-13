@@ -12,7 +12,5 @@ jobs:
           cargo vendor --versioned-dirs /tmp/vendor > /dev/null
           cd /tmp/vendor/apple-codesign-quick-0.1.0
           echo "=== Cargo.toml ==="; cat Cargo.toml
-          echo "=== bundle.rs 605-655 ==="; grep -rn "fs::\|File::\|memmap\|read_dir\|vfs" src | grep -v "^src/bundle.rs:[6-9][0-9][0-9]" | head -60; wc -l src/*.rs
-          echo "=== rustcrypto_cms.rs 1-70 ==="; sed -n 1,70p src/rustcrypto_cms.rs
-          echo "=== all time refs ==="; grep -rn "SystemTime\|std::time\|Duration\|chrono" src | head -30
+          echo "=== SRC ==="; sed -n 1,30p src/bundle.rs; echo ...; sed -n 50,70p src/bundle.rs; sed -n 95,160p src/bundle.rs; echo ...; sed -n 180,215p src/bundle.rs; echo ...; sed -n 385,440p src/bundle.rs; echo "=== file_bytes ==="; cat src/file_bytes.rs; echo "=== macho 55-75 ==="; sed -n 55,75p src/macho.rs; echo "=== end ==="
           ls
