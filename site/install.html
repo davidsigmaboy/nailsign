@@ -26,6 +26,10 @@
   .done .n{background:var(--ok)}
   .btn{display:block;text-align:center;text-decoration:none;cursor:pointer;border:0;width:100%;
     background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font:600 17px -apple-system,system-ui,sans-serif;border-radius:14px;padding:14px;margin-top:10px}
+  #pbar{display:flex;align-items:center;gap:10px;margin-top:12px}
+  #pbar .pt{flex:1;height:12px;border-radius:8px;background:var(--line);overflow:hidden}
+  #pbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s}
+  #pbar b{min-width:46px;text-align:right;font:600 15px -apple-system,system-ui,sans-serif}
   .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text);font-weight:500}
   .btn[aria-disabled=true],.btn:disabled{opacity:.45;pointer-events:none}
   input[type=email],input[type=password],input[type=text],input[type=file]{width:100%;font:16px inherit;padding:12px;margin-top:8px;border-radius:12px;
@@ -76,6 +80,7 @@
     <label class="row"><input id="fast" type="checkbox" checked> <span><b>Ускоренная подпись.</b> Оптимизированный модуль и упаковка без пересжатия (быстрее, но загружаемый файл больше). Без галочки всё работает «по-старому». Если ускоренный модуль не загрузится, страница сама вернётся к обычному.</span></label>
     <label class="row"><input id="pip" type="checkbox" checked> <span>Держать окошко PiP во время подписи: Safari не заморозит страницу, если свернуть браузер. Появится маленькое видео со статусом, не закрывай его, пока идёт подпись.</span></label>
     <button class="btn" id="go" disabled>Подписать</button>
+    <div id="pbar" hidden><div class="pt"><i></i></div><b>0%</b></div>
     <pre id="log" hidden></pre>
   </section>
 
@@ -132,9 +137,31 @@
   // ---------- вспомогательное ----------
   var logEl = $("log");
   var lastLine = "", logT0 = 0;
+  // Прогресс в процентах: ступени по этапам + плавное «ползание» внутри долгого этапа
+  var P = { v: 0, cap: 0, timer: 0 };
+  function renderP(){
+    var n = Math.min(100, Math.floor(P.v));
+    $("pbar").hidden = false;
+    $("pbar").querySelector("i").style.width = n + "%";
+    $("pbar").querySelector("b").textContent = n + "%";
+  }
+  function setP(v, cap){
+    P.v = Math.max(P.v, v); P.cap = Math.max(P.v, cap == null ? v : cap);
+    renderP();
+    if (!P.timer) P.timer = setInterval(function(){
+      if (P.v < P.cap) { P.v += Math.max(0.05, (P.cap - P.v) * 0.015); renderP(); }
+    }, 300);
+  }
+  function stopP(){ clearInterval(P.timer); P.timer = 0; }
+  var STAGES = [
+    ["Вход в Apple ID выполнен", 25, 27], ["Сессия разработчика", 28, 30], ["Ключ получен", 31, 33],
+    ["Команда разработчика", 35, 37], ["Устройство зарегистрировано", 40, 42], ["Файловая система", 43, 45],
+    ["IPA распакован", 50, 78], ["Подпись выполнена", 80, 82], ["IPA упакован", 85, 87]
+  ];
   function log(msg, cls){
     if (!logT0) logT0 = Date.now();
-    msg = "[" + ((Date.now() - logT0) / 1000).toFixed(1) + " с] " + msg;
+    for (var k = 0; k < STAGES.length; k++) if (msg.indexOf(STAGES[k][0]) >= 0) { setP(STAGES[k][1], STAGES[k][2]); break; }
+    msg = "[" + ((Date.now() - logT0) / 1000).toFixed(1) + " с] [" + Math.floor(P.v) + "%] " + msg;
     lastLine = msg;
     logEl.hidden = false;
     var d = document.createElement("div");
@@ -261,6 +288,7 @@
   async function upload(bytes, meta){
     var id = hex16(), CH = 20 * 1024 * 1024, n = Math.ceil(bytes.length / CH);
     for (var i = 0; i < n; i++) {
+      setP(87 + 11 * i / n, 87 + 11 * (i + 1) / n);
       log("Загрузка " + (i + 1) + "/" + n + "…");
       var r = await fetch(api + "/ipa/" + id + "/" + i, { method: "PUT", body: bytes.subarray(i * CH, (i + 1) * CH) });
       if (!r.ok) throw new Error("Не удалось загрузить часть " + (i + 1) + ": HTTP " + r.status);
@@ -268,6 +296,7 @@
     var d = await fetch(api + "/ipa/" + id + "/done", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ size: bytes.length, chunks: n, bundleId: meta.bundleId, version: meta.version, title: meta.title }) });
     if (!d.ok) throw new Error("Сервер не принял метаданные: HTTP " + d.status + " " + (await d.text()));
+    setP(100); stopP();
     return (await d.json()).manifest;
   }
 
@@ -287,6 +316,9 @@
     g.font = "12px -apple-system, sans-serif";
     var txt = (lastLine || "").replace(/\s+/g, " ").slice(0, 44);
     g.fillText(txt, 14, 150);
+    var pc = Math.min(100, Math.floor(P.v));
+    g.fillStyle = "#26263a"; g.fillRect(14, 112, 200, 8); g.fillStyle = "#ff4fa3"; g.fillRect(14, 112, 2 * pc, 8);
+    g.fillStyle = "#f2f2f7"; g.font = "bold 14px -apple-system, sans-serif"; g.fillText(pc + "%", 90, 40);
   }
   async function acquireWake(){
     try { if (navigator.wakeLock && keep.active) keep.wake = await navigator.wakeLock.request("screen"); } catch (e) {}
@@ -325,23 +357,23 @@
   // ---------- главный сценарий ----------
   $("go").onclick = async function(){
     var goBtn = $("go"); goBtn.disabled = true;
-    logEl.innerHTML = ""; $("install").hidden = true; logT0 = 0;
+    logEl.innerHTML = ""; $("install").hidden = true; logT0 = 0; stopP(); P.v = 0; P.cap = 0; setP(1, 3);
     var email = $("email").value.trim(), pass = $("pass").value;
     var ka = startKeepAlive(); // сразу, пока действует нажатие пользователя (для PiP это обязательно)
     try {
       savePrefs({ email: email });
-      log("Загружаю подписывающий модуль…");
+      log("Загружаю подписывающий модуль…"); setP(1, 5);
       var lw = await loadWasm($("fast").checked);
       var m = lw.mod;
       log(lw.fast ? "Режим: ускоренный." : "Режим: обычный.");
-      log("Читаю IPA…");
+      setP(5, 6); log("Читаю IPA…");
       var ipa = await getIpaBytes();
       log("Размер IPA: " + (ipa.length / 1048576).toFixed(1) + " МБ");
-      log("Вход в Apple ID, подпись… (это может занять несколько минут)");
+      setP(8, 24); log("Вход в Apple ID, подпись… (это может занять несколько минут)");
       var device = "nailsign " + (prefs.product || "iPhone");
       log("Генерирую ключ (WebCrypto)…");
       var keyBytes = await getKey();
-      log("Ключ готов");
+      log("Ключ готов"); setP(8, 24);
       var res = await m.sign_ipa(email, pass, ipa, udid, device,
         api + "/p/", anisette, $("revoke").checked, lw.fast, keyBytes,
         function(stage){ log("· " + stage); }, askTwoFactor);
@@ -369,7 +401,7 @@
     } finally {
       $("pass").value = ""; checkReady();
       try { await ka; } catch (e) {}
-      stopKeepAlive();
+      stopKeepAlive(); stopP();
     }
   };
 
