@@ -406,3 +406,86 @@ fn add_dir(
     }
     Ok(())
 }
+
+
+/// Замер скорости частей подписи без входа в Apple: распаковка, чтение, хеши, RSA, упаковка.
+/// Каждая строка отчёта уходит в on_progress (JS-функция, может вернуть Promise для перерисовки).
+#[wasm_bindgen]
+pub async fn bench(
+    ipa: Vec<u8>,
+    key_pkcs8: Vec<u8>,
+    on_progress: js_sys::Function,
+) -> Result<(), JsError> {
+    bench_inner(ipa, key_pkcs8, on_progress).await.map_err(js_err)
+}
+
+async fn bench_inner(
+    ipa: Vec<u8>,
+    key_pkcs8: Vec<u8>,
+    on_progress: js_sys::Function,
+) -> Result<(), Report> {
+    use rsa::pkcs1v15::SigningKey;
+    use rsa::pkcs8::DecodePrivateKey;
+    use rsa::signature::{SignatureEncoding, Signer};
+    use sha2::{Digest, Sha256};
+    use web_time::Instant;
+
+    async fn say(f: &js_sys::Function, msg: String) {
+        if let Ok(ret) = f.call1(&JsValue::NULL, &JsValue::from_str(&msg)) {
+            let _ = JsFuture::from(js_sys::Promise::resolve(&ret)).await;
+        }
+    }
+
+    isideload_vfs::set_vfs(Box::new(isideload_vfs::memory::MemoryVfs::new()));
+
+    let t = Instant::now();
+    let app_dir = extract_ipa(&ipa)?;
+    say(&on_progress, format!("Распаковка IPA в память: {} мс", t.elapsed().as_millis())).await;
+
+    // Главный бинарник: имя берём из Info.plist (CFBundleExecutable)
+    let info = isideload_vfs::fs::read(app_dir.join("Info.plist"))?;
+    let exe = plist::Value::from_reader(Cursor::new(info))
+        .ok()
+        .and_then(|v| v.into_dictionary())
+        .and_then(|d| d.get("CFBundleExecutable").and_then(|x| x.as_string().map(|s| s.to_string())))
+        .ok_or_else(|| report!("no CFBundleExecutable"))?;
+
+    let t = Instant::now();
+    let bin = isideload_vfs::fs::read(app_dir.join(&exe))?;
+    say(&on_progress, format!("Чтение главного бинарника ({:.1} МБ): {} мс", bin.len() as f64 / 1048576.0, t.elapsed().as_millis())).await;
+
+    let t = Instant::now();
+    let h256 = Sha256::digest(&bin);
+    say(&on_progress, format!("SHA-256 бинарника: {} мс ({:02x})", t.elapsed().as_millis(), h256[0])).await;
+
+    let t = Instant::now();
+    let mut n = 0u32;
+    for page in bin.chunks(4096) {
+        let _ = Sha256::digest(page);
+        n += 1;
+    }
+    say(&on_progress, format!("SHA-256 постранично ({} страниц): {} мс", n, t.elapsed().as_millis())).await;
+
+    let t = Instant::now();
+    let _ = sha1::Sha1::digest(&bin);
+    say(&on_progress, format!("SHA-1 бинарника: {} мс", t.elapsed().as_millis())).await;
+
+    let t = Instant::now();
+    let key = rsa::RsaPrivateKey::from_pkcs8_der(&key_pkcs8)?;
+    say(&on_progress, format!("Разбор RSA-ключа: {} мс", t.elapsed().as_millis())).await;
+
+    let sk = SigningKey::<Sha256>::new(key);
+    for i in 1..=3 {
+        let t = Instant::now();
+        let sig = sk.sign(b"nailsign bench");
+        say(&on_progress, format!("RSA-подпись #{}: {} мс ({} байт)", i, t.elapsed().as_millis(), sig.to_bytes().len())).await;
+    }
+
+    let t = Instant::now();
+    let packed = pack_ipa(&app_dir, true)?;
+    say(&on_progress, format!("Упаковка без сжатия ({:.1} МБ): {} мс", packed.len() as f64 / 1048576.0, t.elapsed().as_millis())).await;
+
+    isideload_vfs::set_vfs(Box::new(isideload_vfs::memory::MemoryVfs::new()));
+    say(&on_progress, "Замер завершён".to_string()).await;
+    Ok(())
+}

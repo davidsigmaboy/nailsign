@@ -129,6 +129,10 @@
     <p class="muted" style="margin:0 0 6px">Скрипты этой страницы, можно открыть и прочитать:
       <a href="config.js">config.js</a> · <a href="sw.js">sw.js</a> · <a href="wasm-fast/nailsign_wasm.js">wasm-fast/nailsign_wasm.js</a> · <a href="wasm/nailsign_wasm.js">wasm/nailsign_wasm.js</a> · <a href="build.json">build.json</a><br>
       Исходники целиком: <a href="https://github.com/davidsigmaboy/nailsign/blob/main/site/install.html">install.html</a> · <a href="https://github.com/davidsigmaboy/nailsign/blob/main/wasm/src/lib.rs">wasm/src/lib.rs</a> · <a href="https://github.com/davidsigmaboy/nailsign/blob/main/worker/src/index.js">worker/src/index.js</a></p>
+    <h2 style="margin-top:14px">Тест скорости</h2>
+    <p class="muted" style="margin:0">Без входа в Apple: меряет распаковку, хеши, RSA и упаковку на этом телефоне и показывает, что тормозит. Занимает до минуты.</p>
+    <button class="btn ghost" id="benchGo">Запустить тест</button>
+    <pre id="benchOut" style="white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;margin:10px 0 0" hidden></pre>
     <h2 style="margin-top:14px">Консоль</h2>
   <div id="dbg">
     <div class="bar">
@@ -549,6 +553,20 @@
   };
 
   $("showpass").addEventListener("change", function(){ $("pass").type = this.checked ? "text" : "password"; });
+  $("benchGo").onclick = async function(){
+    var out = $("benchOut"), b = this; out.hidden = false; out.textContent = ""; b.disabled = true;
+    function say(t){ out.textContent += t + "\n"; log("[тест] " + t); return new Promise(function(r){ setTimeout(r, 0); }); }
+    try {
+      await say("Загружаю модуль…");
+      var lw = await loadWasm($("fast").checked);
+      await say("Режим: " + (lw.fast ? "ускоренный" : "обычный"));
+      var ipa = await (await fetch("app/nailsign.ipa", { cache: "no-cache" })).arrayBuffer();
+      ipa = new Uint8Array(ipa);
+      var key = await getKey();
+      await lw.mod.bench(ipa, key, say);
+    } catch (e) { await say("Ошибка: " + (e && e.message ? e.message : e)); }
+    b.disabled = false;
+  };
   $("forget").onclick = function(e){ e.preventDefault(); clearPrefs(); try{localStorage.removeItem("nailsign_key");}catch(x){} location.reload(); };
 })();
 </script>
