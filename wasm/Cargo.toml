@@ -21,6 +21,10 @@ plist = "1.10"
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 console_error_panic_hook = "0.1"
 
+# std::time::SystemTime::now() в wasm32-unknown-unknown паникует («time not implemented on this platform»).
+# Подпись (apple-codesign, rcgen) берёт время через chrono/time, включаем их JS-реализацию.
+chrono = { version = "0.4", default-features = false, features = ["wasmbind", "clock"] }
+time = { version = "0.3", features = ["wasm-bindgen"] }
 sha2 = "0.10"
 hex = "0.4"
 

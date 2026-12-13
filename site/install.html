@@ -50,9 +50,7 @@
   #drawer .dh button{background:none;border:0;color:var(--text);font-size:20px;cursor:pointer}
   #drawer a{color:var(--text);text-decoration:none;padding:12px;border-radius:12px;font-size:17px}
   #drawer a.act{background:rgba(127,127,160,.18)}
-  #dbgBtn{position:fixed;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:15;border:1px solid var(--line);background:var(--card);color:var(--text);
-    border-radius:20px;padding:8px 14px;font:600 14px -apple-system,system-ui,sans-serif;cursor:pointer;opacity:.92}
-  #dbg{position:fixed;left:0;right:0;bottom:0;height:55vh;z-index:19;background:var(--card);border-top:1px solid var(--line);display:flex;flex-direction:column}
+  #dbg{margin-top:14px;height:60vh;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
   #dbg .bar{display:flex;gap:6px;padding:8px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
   #dbg .bar button{border:1px solid var(--line);background:transparent;color:var(--text);border-radius:10px;padding:6px 10px;font:13px -apple-system,system-ui,sans-serif;cursor:pointer}
   #dbg .bar button.on{background:rgba(127,127,160,.25)}
@@ -65,14 +63,6 @@
 <main>
   <button id="menuBtn" class="menubtn" aria-label="Меню">☰</button>
   <div id="scrim" hidden></div>
-  <button id="dbgBtn">🐞 Консоль</button>
-  <section id="dbg" hidden>
-    <div class="bar">
-      <button data-t="all" class="on">Всё</button><button data-t="log">Лог</button><button data-t="net">Сеть</button><button data-t="err">Ошибки</button>
-      <button id="dbgCopy">Копировать</button><button id="dbgClear">Очистить</button><button id="dbgClose">✕</button>
-    </div>
-    <pre id="dbgOut"></pre>
-  </section>
   <nav id="drawer" aria-hidden="true">
     <div class="dh"><b>nailsign</b><button id="menuClose" aria-label="Закрыть">✕</button></div>
     <a href="./">Главная</a>
@@ -135,10 +125,18 @@
   </div>
   <section class="card" id="viewSettings" hidden>
     <h2>Настройки</h2>
-    <p class="muted" style="margin:0 0 6px">Кнопка «🐞 Консоль» справа внизу показывает всё, что происходит: лог подписи, сетевые запросы (адрес, статус, время; тела запросов и пароль не пишутся), ошибки и console браузера.</p>
+    <p class="muted" style="margin:0 0 6px">Консоль ниже показывает всё, что происходит, в том числе во время подписи (открой меню → «Настройки», пока идёт подпись): лог подписи, сетевые запросы (адрес, статус, время; тела запросов и пароль не пишутся), ошибки и console браузера.</p>
     <p class="muted" style="margin:0 0 6px">Скрипты этой страницы, можно открыть и прочитать:
       <a href="config.js">config.js</a> · <a href="sw.js">sw.js</a> · <a href="wasm-fast/nailsign_wasm.js">wasm-fast/nailsign_wasm.js</a> · <a href="wasm/nailsign_wasm.js">wasm/nailsign_wasm.js</a> · <a href="build.json">build.json</a><br>
       Исходники целиком: <a href="https://github.com/davidsigmaboy/nailsign/blob/main/site/install.html">install.html</a> · <a href="https://github.com/davidsigmaboy/nailsign/blob/main/wasm/src/lib.rs">wasm/src/lib.rs</a> · <a href="https://github.com/davidsigmaboy/nailsign/blob/main/worker/src/index.js">worker/src/index.js</a></p>
+    <h2 style="margin-top:14px">Консоль</h2>
+  <div id="dbg">
+    <div class="bar">
+      <button data-t="all" class="on">Всё</button><button data-t="log">Лог</button><button data-t="net">Сеть</button><button data-t="err">Ошибки</button>
+      <button id="dbgCopy">Копировать</button><button id="dbgClear">Очистить</button>
+    </div>
+    <pre id="dbgOut"></pre>
+  </div>
     <label class="row"><input id="fast" type="checkbox" checked> <span><b>Ускоренная подпись.</b> Оптимизированный модуль и упаковка без пересжатия (быстрее, но загружаемый файл больше). Без галочки всё работает «по-старому». Если ускоренный модуль не загрузится, страница сама вернётся к обычному.</span></label>
     <label class="row"><input id="pip" type="checkbox" checked> <span>Держать окошко PiP во время подписи: Safari не заморозит страницу, если свернуть браузер. Появится маленькое видео со статусом, не закрывай его, пока идёт подпись.</span></label>
   <label class="row"><input id="savepass" type="checkbox"> <span>Запомнить пароль в cookie на этом устройстве (по умолчанию выключено). Пароль хранится открытым текстом, не включай на чужом или общем устройстве.</span></label>
@@ -184,9 +182,9 @@
     ws.addEventListener("error", function(){ add("err", "WS ошибка"); });
     return ws;
   }, window.WebSocket.prototype = OW.prototype, ["CONNECTING","OPEN","CLOSING","CLOSED"].forEach(function(k,i){ window.WebSocket[k] = i; });
-  var open = false, out, dbg;
+  var open = true, out, dbg;
   function render(){
-    out = out || document.getElementById("dbgOut"); if (!out) return;
+    out = out || document.getElementById("dbgOut"); if (!out || !out.offsetParent) return;
     var f = buf.filter(function(x){ return tab === "all" || (tab === "log" && (x.k === "log" || x.k === "con" || x.k === "warn")) || (tab === "net" && x.k === "net") || (tab === "err" && (x.k === "err" || x.k === "warn")); });
     var atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
     out.textContent = "";
@@ -194,9 +192,7 @@
     if (atEnd) out.scrollTop = out.scrollHeight;
   }
   document.addEventListener("DOMContentLoaded", function(){
-    dbg = document.getElementById("dbg");
-    document.getElementById("dbgBtn").onclick = function(){ open = true; dbg.hidden = false; render(); };
-    document.getElementById("dbgClose").onclick = function(){ open = false; dbg.hidden = true; };
+    dbg = document.getElementById("dbg"); window.addEventListener("hashchange", function(){ setTimeout(render, 50); });
     document.getElementById("dbgClear").onclick = function(){ buf.length = 0; render(); };
     document.getElementById("dbgCopy").onclick = function(){
       var t = buf.map(function(x){ return x.t; }).join("\n");
