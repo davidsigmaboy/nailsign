@@ -59,6 +59,22 @@ jobs:
           mkdir -p site/app
           gh release download nightly -p nailsign.ipa -D site/app --clobber
 
+      - name: Inspect IPA (what has to be signed)
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("site/app/nailsign.ipa")
+          tot = 0; mach = []
+          for i in z.infolist():
+              if i.is_dir(): continue
+              tot += i.file_size
+              with z.open(i) as f: h = f.read(4)
+              if h in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xce\xfa\xed\xfe"): mach.append((i.file_size, i.filename))
+          print("files", len(z.infolist()), "unpacked MB", round(tot/1e6, 1), "macho", len(mach))
+          for s, n in sorted(mach, reverse=True): print(round(s/1e6, 2), n)
+          PY
+
       - name: Stamp build version
         run: echo "{\"v\":\"${GITHUB_SHA::7}\",\"t\":\"$(date -u +%Y-%m-%dT%H:%MZ)\"}" > site/build.json
       - run: rm -f site/wasm/.gitignore site/wasm/package.json site/wasm-fast/.gitignore site/wasm-fast/package.json || true
