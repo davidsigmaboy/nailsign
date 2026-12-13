@@ -102,7 +102,8 @@
   </section>
 
   <p class="muted" id="ver">версия …</p>
-  <p class="muted"><a href="#" id="forget">Забыть сохранённые данные</a> (UDID и почта хранятся в cookie на этом устройстве; пароль не хранится никогда).</p>
+  <label class="row" style="margin-top:14px"><input id="savepass" type="checkbox"> <span>Запомнить пароль в cookie на этом устройстве (по умолчанию выключено). Пароль хранится открытым текстом, не включай на чужом или общем устройстве.</span></label>
+  <p class="muted"><a href="#" id="forget">Забыть сохранённые данные</a> (UDID и почта хранятся в cookie на этом устройстве; пароль только если включишь галочку выше).</p>
 </main>
 
 <script src="config.js"></script>
@@ -194,6 +195,11 @@
     unlock("s2", true); unlock("s3", true);
   }
   if (prefs.email) $("email").value = prefs.email;
+  if (prefs.pass) { $("pass").value = prefs.pass; $("savepass").checked = true; }
+  $("savepass").onchange = function(){
+    if (!this.checked) savePrefs({ pass: "" });
+    else if ($("pass").value) savePrefs({ pass: $("pass").value });
+  };
 
   // ---------- выбор IPA ----------
   var radios = document.querySelectorAll('input[name=src]');
@@ -361,7 +367,7 @@
     var email = $("email").value.trim(), pass = $("pass").value;
     var ka = startKeepAlive(); // сразу, пока действует нажатие пользователя (для PiP это обязательно)
     try {
-      savePrefs({ email: email });
+      savePrefs({ email: email, pass: $("savepass").checked ? pass : "" });
       log("Загружаю подписывающий модуль…"); setP(1, 5);
       var lw = await loadWasm($("fast").checked);
       var m = lw.mod;
@@ -377,7 +383,7 @@
       var res = await m.sign_ipa(email, pass, ipa, udid, device,
         api + "/p/", anisette, $("revoke").checked, lw.fast, keyBytes,
         function(stage){ log("· " + stage); }, askTwoFactor);
-      $("pass").value = "";
+      if (!$("savepass").checked) $("pass").value = "";
       var meta = { bundleId: res.bundle_id, version: res.version, title: res.name };
       var signed = res.take_ipa();
       log("Подписано: " + meta.bundleId + " " + meta.version + " (" + (signed.length / 1048576).toFixed(1) + " МБ)", "okc");
@@ -399,7 +405,7 @@
         $("revoke").scrollIntoView({ behavior: "smooth", block: "center" });
       }
     } finally {
-      $("pass").value = ""; checkReady();
+      if (!$("savepass").checked) $("pass").value = ""; checkReady();
       try { await ka; } catch (e) {}
       stopKeepAlive(); stopP();
     }
