@@ -463,6 +463,14 @@
       log("PiP включён.");
     } catch (e) { log("PiP не включился (" + (e && e.message ? e.message : e) + "). Не сворачивай Safari во время подписи."); }
   }
+  // Паника в wasm не отклоняет промис, и страница «зависает». Показываем её и снимаем блокировку.
+  window.addEventListener("error", function(e){
+    var m = String(e.message || "");
+    if (/Unreachable|unreachable|RuntimeError/.test(m) && $("go").disabled) {
+      log("Модуль подписи упал (panic). Подробности: меню → Настройки → Консоль → «Ошибки».", "err");
+      stopP(); $("go").disabled = false; stopKeepAlive();
+    }
+  });
   async function stopKeepAlive(){
     keep.active = false;
     clearInterval(keep.timer);
