@@ -72,6 +72,7 @@
     <label class="row"><input type="radio" name="src" value="nailsign" checked> <span>nailsign (готовое приложение с сайта)</span></label>
     <label class="row"><input type="radio" name="src" value="file"> <span>Свой IPA-файл</span></label>
     <input id="ipaFile" type="file" accept=".ipa" hidden>
+    <label class="row"><input id="pip" type="checkbox" checked> <span>Держать окошко PiP во время подписи: Safari не заморозит страницу, если свернуть браузер. Появится маленькое видео со статусом, не закрывай его, пока идёт подпись.</span></label>
     <button class="btn" id="go" disabled>Подписать</button>
     <pre id="log" hidden></pre>
   </section>
@@ -128,7 +129,9 @@
 
   // ---------- вспомогательное ----------
   var logEl = $("log");
+  var lastLine = "";
   function log(msg, cls){
+    lastLine = msg;
     logEl.hidden = false;
     var d = document.createElement("div");
     if (cls) d.className = cls;
@@ -247,11 +250,63 @@
     return (await d.json()).manifest;
   }
 
+  // ---------- PiP и wake lock: чтобы Safari не замораживал страницу во время подписи ----------
+  var keep = { canvas: null, video: null, timer: null, wake: null, t0: 0, active: false };
+  function drawFrame(){
+    var c = keep.canvas; if (!c) return;
+    var g = c.getContext("2d"), t = (Date.now() - keep.t0) / 1000;
+    g.fillStyle = "#14141f"; g.fillRect(0, 0, c.width, c.height);
+    g.strokeStyle = "#ff4fa3"; g.lineWidth = 6; g.lineCap = "round";
+    g.beginPath(); g.arc(44, 90, 24, t * 4, t * 4 + 4); g.stroke();
+    g.fillStyle = "#f2f2f7"; g.font = "bold 20px -apple-system, sans-serif";
+    g.fillText("nailsign", 90, 70);
+    g.font = "16px -apple-system, sans-serif"; g.fillStyle = "#9a9ab0";
+    var s = Math.floor(t), mm = String(Math.floor(s / 60)).padStart(2, "0"), ss = String(s % 60).padStart(2, "0");
+    g.fillText(mm + ":" + ss, 90, 96);
+    g.font = "12px -apple-system, sans-serif";
+    var txt = (lastLine || "").replace(/\s+/g, " ").slice(0, 44);
+    g.fillText(txt, 14, 150);
+  }
+  async function acquireWake(){
+    try { if (navigator.wakeLock && keep.active) keep.wake = await navigator.wakeLock.request("screen"); } catch (e) {}
+  }
+  document.addEventListener("visibilitychange", function(){ if (document.visibilityState === "visible") acquireWake(); });
+  async function startKeepAlive(){
+    keep.active = true; keep.t0 = Date.now();
+    acquireWake();
+    if (!$("pip").checked) return;
+    try {
+      var c = keep.canvas = document.createElement("canvas"); c.width = 320; c.height = 180;
+      var v = keep.video = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.setAttribute("playsinline", ""); v.setAttribute("webkit-playsinline", "");
+      v.style.cssText = "position:fixed;right:4px;bottom:4px;width:64px;height:36px;opacity:.6;pointer-events:none;z-index:-1";
+      document.body.appendChild(v);
+      drawFrame(); keep.timer = setInterval(drawFrame, 250);
+      v.srcObject = c.captureStream(10);
+      await v.play();
+      if (v.requestPictureInPicture) await v.requestPictureInPicture();
+      else if (v.webkitSetPresentationMode) v.webkitSetPresentationMode("picture-in-picture");
+      else throw new Error("этот браузер не умеет PiP");
+      log("PiP включён.");
+    } catch (e) { log("PiP не включился (" + (e && e.message ? e.message : e) + "). Не сворачивай Safari во время подписи."); }
+  }
+  async function stopKeepAlive(){
+    keep.active = false;
+    clearInterval(keep.timer);
+    try { if (keep.wake) await keep.wake.release(); } catch (e) {}
+    keep.wake = null;
+    try { if (document.pictureInPictureElement && document.exitPictureInPicture) await document.exitPictureInPicture(); } catch (e) {}
+    try { if (keep.video && keep.video.webkitSetPresentationMode) keep.video.webkitSetPresentationMode("inline"); } catch (e) {}
+    if (keep.video) { try { keep.video.pause(); keep.video.srcObject = null; keep.video.remove(); } catch (e) {} }
+    keep.video = keep.canvas = null;
+  }
+
   // ---------- главный сценарий ----------
   $("go").onclick = async function(){
     var goBtn = $("go"); goBtn.disabled = true;
     logEl.innerHTML = ""; $("install").hidden = true;
     var email = $("email").value.trim(), pass = $("pass").value;
+    var ka = startKeepAlive(); // сразу, пока действует нажатие пользователя (для PiP это обязательно)
     try {
       savePrefs({ email: email });
       log("Загружаю подписывающий модуль…");
@@ -277,6 +332,8 @@
       log("Ошибка: " + (e && e.message ? e.message : e), "err");
     } finally {
       $("pass").value = ""; checkReady();
+      try { await ka; } catch (e) {}
+      stopKeepAlive();
     }
   };
 
