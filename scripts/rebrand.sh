@@ -5,12 +5,12 @@
 set -euo pipefail
 
 SRC="${1:-upstream/SideStore}"
-ORG="${NAILSIGN_ORG:-com.nailsign}"
+ORG="${NAILSIGN_ORG:-com.SideStore}"
 NAME="${NAILSIGN_NAME:-nailsign}"
 
 cd "$SRC"
 
-# 1) Свой org-идентификатор, чтобы не конфликтовать с настоящим SideStore
+# 1) org-идентификатор. По умолчанию com.SideStore (нужен для LiveContainer и общих групп); другой задаётся через NAILSIGN_ORG
 sed -i '' "s/com\.SideStore/${ORG}/g" Makefile Build.xcconfig
 
 # 2) Отображаемое имя под иконкой
