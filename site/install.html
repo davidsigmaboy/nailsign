@@ -60,7 +60,8 @@
   <section class="card off" id="s2">
     <h2><span class="n">2</span> Apple ID</h2>
     <input id="email" type="email" inputmode="email" autocomplete="username" placeholder="Apple ID (email)" autocapitalize="off" autocorrect="off">
-    <input id="pass" type="password" autocomplete="current-password" placeholder="Пароль Apple ID">
+    <input id="pass" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Пароль Apple ID">
+    <label class="row"><input id="showpass" type="checkbox"> <span>Показать пароль (чтобы проверить, что нет опечатки)</span></label>
     <label class="row"><input id="revoke" type="checkbox"> <span>Если достигнут лимит сертификатов, разрешить отозвать старые. Это сломает другие приложения, подписанные этим Apple ID.</span></label>
     <div class="warnbox">
       Пароль используется в твоём браузере для входа в Apple (протокол SRP) и нигде не сохраняется. Запросы к Apple идут через наш прокси, он ничего не пишет в логи. Всё равно лучше использовать отдельный Apple ID. Подпись бесплатного аккаунта живёт 7 дней.
@@ -342,6 +343,9 @@
     } catch (e) {
       var msg = (e && e.message ? e.message : String(e));
       log("Ошибка: " + msg, "err");
+      if (/-22406|correct password/i.test(msg)) {
+        log("Что делать: Apple не принял пароль. Включи «Показать пароль» и проверь опечатки и раскладку. Нужен настоящий пароль Apple ID, а не пароль приложения. Проверь его на account.apple.com. Если там вход тоже не проходит или аккаунт заблокирован, сначала восстанови доступ у Apple.", "err");
+      }
       if (/7460|Maximum number of certificates/i.test(msg)) {
         log("Что делать: у этого Apple ID уже максимум сертификатов разработчика (их выпускают AltStore, SideStore и похожие программы). Поставь галочку «разрешить отозвать старые сертификаты» в шаге 2 и нажми «Подписать» ещё раз. Приложения, подписанные старыми сертификатами, перестанут запускаться, пока их не подписать заново.", "err");
         $("revoke").checked = true;
@@ -354,6 +358,7 @@
     }
   };
 
+  $("showpass").addEventListener("change", function(){ $("pass").type = this.checked ? "text" : "password"; });
   $("forget").onclick = function(e){ e.preventDefault(); clearPrefs(); location.reload(); };
 })();
 </script>
