@@ -6,12 +6,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Vendor and grep
+      - name: Show codesign sources around time calls
         working-directory: wasm
         run: |
           cargo vendor --versioned-dirs /tmp/vendor > /dev/null
-          cd /tmp/vendor
-          echo "=== std time users ==="
-          grep -rnE "SystemTime::now|Instant::now|UNIX_EPOCH|Utc::now|Local::now|now_utc|OffsetDateTime::now" --include=*.rs apple-codesign-quick* cryptographic-message-syntax* x509-certificate* isideload* rcgen* 2>/dev/null | grep -v "/tests/\|/benches/\|/examples/" | head -60
-          echo "=== crates with apple/codesign ==="
-          ls | grep -iE "apple|codesign|cms|x509|goblin|macho" 
+          cd /tmp/vendor/apple-codesign-quick-0.1.0
+          echo "=== Cargo.toml ==="; cat Cargo.toml
+          echo "=== bundle.rs 605-655 ==="; sed -n 605,655p src/bundle.rs
+          echo "=== rustcrypto_cms.rs 1-70 ==="; sed -n 1,70p src/rustcrypto_cms.rs
+          echo "=== all time refs ==="; grep -rn "SystemTime\|std::time\|Duration\|chrono" src | head -30
+          ls
