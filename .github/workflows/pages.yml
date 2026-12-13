@@ -38,9 +38,16 @@ jobs:
         continue-on-error: true
         with:
           version: latest
-      - name: Build wasm signer
+      # Быстрая сборка (opt-level 3, из Cargo.toml) и обычная (opt-level "s": меньше размер, медленнее)
+      - name: Build wasm signer (fast)
         continue-on-error: true
         working-directory: wasm
+        run: wasm-pack build --target web --release --out-dir ../site/wasm-fast
+      - name: Build wasm signer (classic)
+        continue-on-error: true
+        working-directory: wasm
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: s
         run: wasm-pack build --target web --release --out-dir ../site/wasm
 
       # Готовый nailsign.ipa кладём рядом с сайтом, чтобы страница брала его с того же адреса (без CORS)
@@ -54,7 +61,7 @@ jobs:
 
       - name: Stamp build version
         run: echo "{\"v\":\"${GITHUB_SHA::7}\",\"t\":\"$(date -u +%Y-%m-%dT%H:%MZ)\"}" > site/build.json
-      - run: rm -f site/wasm/.gitignore site/wasm/package.json || true
+      - run: rm -f site/wasm/.gitignore site/wasm/package.json site/wasm-fast/.gitignore site/wasm-fast/package.json || true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

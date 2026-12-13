@@ -108,6 +108,8 @@ pub async fn sign_ipa(
     proxy_url: String,
     anisette_url: String,
     revoke_certs: bool,
+    fast: bool,
+    on_progress: js_sys::Function,
     on_two_factor: js_sys::Function,
 ) -> Result<SignResult, JsError> {
     sign_ipa_inner(
@@ -119,6 +121,8 @@ pub async fn sign_ipa(
         proxy_url,
         anisette_url,
         revoke_certs,
+        fast,
+        on_progress,
         on_two_factor,
     )
     .await
@@ -135,8 +139,15 @@ async fn sign_ipa_inner(
     proxy_url: String,
     anisette_url: String,
     revoke_certs: bool,
+    fast: bool,
+    on_progress: js_sys::Function,
     on_two_factor: js_sys::Function,
 ) -> Result<SignResult, Report> {
+    // Сообщения о ходе работы уходят в JS (там добавляется время)
+    let progress = |s: &str| {
+        let _ = on_progress.call1(&JsValue::NULL, &JsValue::from_str(s));
+    };
+
     // 0) В браузере у isideload-vfs нет файловой системы по умолчанию: подключаем чистую, в памяти
     isideload_vfs::set_vfs(Box::new(isideload_vfs::memory::MemoryVfs::new()));
 
@@ -171,7 +182,9 @@ async fn sign_ipa_inner(
         .login(&password, two_factor)
         .await?;
 
+    progress("Вход в Apple ID выполнен");
     let dev_session = DeveloperSession::from_account(&mut account).await?;
+    progress("Сессия разработчика открыта");
 
     // 2) Sideloader: сертификат, App ID, профиль
     let max_certs = if revoke_certs {
@@ -195,17 +208,21 @@ async fn sign_ipa_inner(
         .build();
 
     let team = sideloader.get_team().await?;
+    progress("Команда разработчика получена");
 
     // 3) Регистрируем UDID в аккаунте (при установке по USB это делает isideload, при подписи без установки нет)
     sideloader
         .get_dev_session()
         .ensure_device_registered(&team, &device_name, &udid, None)
         .await?;
+    progress("Устройство зарегистрировано");
 
     // 4) Подпись в виртуальной файловой системе.
     // Распаковку делаем сами: штатная в isideload использует настоящую ФС, а в браузере её нет.
+    progress("Файловая система готова");
     let app_dir = extract_ipa(&ipa)?;
     drop(ipa);
+    progress("IPA распакован (дальше сертификат, App ID, профиль и сама подпись)");
 
     let (signed_app, _special) = sideloader
         .sign_app(
@@ -218,6 +235,8 @@ async fn sign_ipa_inner(
         )
         .await?;
 
+    progress("Подпись выполнена");
+
     // 5) Данные подписанного приложения для manifest.plist
     let bundle = Bundle::new(signed_app.clone())?;
     let bundle_id = bundle
@@ -228,7 +247,8 @@ async fn sign_ipa_inner(
     let version = read_version(&signed_app).unwrap_or_else(|| "1.0".to_string());
 
     // 6) Упаковка подписанного .app обратно в IPA
-    let packed = pack_ipa(&signed_app)?;
+    let packed = pack_ipa(&signed_app, fast)?;
+    progress("IPA упакован");
 
     // 7) Освобождаем память: выбрасываем виртуальную файловую систему со всеми файлами
     isideload_vfs::set_vfs(Box::new(isideload_vfs::memory::MemoryVfs::new()));
@@ -314,14 +334,16 @@ fn extract_ipa(ipa: &[u8]) -> Result<PathBuf, Report> {
     }
 }
 
-fn pack_ipa(app_dir: &Path) -> Result<Vec<u8>, Report> {
+fn pack_ipa(app_dir: &Path, fast: bool) -> Result<Vec<u8>, Report> {
     let parent = app_dir
         .parent()
         .ok_or_else(|| report!("signed app has no parent dir"))?
         .to_path_buf();
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored)
+        // быстрый режим: без пересжатия (быстрее упаковка, но файл для загрузки больше);
+        // обычный режим: сжатие, как раньше
+        .compression_method(if fast { zip::CompressionMethod::Stored } else { zip::CompressionMethod::Deflated })
         .unix_permissions(0o755);
     zip.add_directory("Payload/", opts)?;
     add_dir(&mut zip, &parent, app_dir, opts)?;

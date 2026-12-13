@@ -72,6 +72,7 @@
     <label class="row"><input type="radio" name="src" value="nailsign" checked> <span>nailsign (готовое приложение с сайта)</span></label>
     <label class="row"><input type="radio" name="src" value="file"> <span>Свой IPA-файл</span></label>
     <input id="ipaFile" type="file" accept=".ipa" hidden>
+    <label class="row"><input id="fast" type="checkbox" checked> <span><b>Ускоренная подпись.</b> Оптимизированный модуль и упаковка без пересжатия (быстрее, но загружаемый файл больше). Без галочки всё работает «по-старому». Если ускоренный модуль не загрузится, страница сама вернётся к обычному.</span></label>
     <label class="row"><input id="pip" type="checkbox" checked> <span>Держать окошко PiP во время подписи: Safari не заморозит страницу, если свернуть браузер. Появится маленькое видео со статусом, не закрывай его, пока идёт подпись.</span></label>
     <button class="btn" id="go" disabled>Подписать</button>
     <pre id="log" hidden></pre>
@@ -207,22 +208,27 @@
   $("codeAbort").onclick = function(){ done("abort"); };
 
   // ---------- wasm ----------
-  var wasm = null, buildV = "dev";
+  var wasm = {}, buildV = "dev";
   // версия сборки всегда берётся без кэша; по ней же подписываются адреса модуля, чтобы Safari не показывал старый
   fetch("build.json", { cache: "no-store" }).then(function(r){ return r.json(); }).then(function(b){
     buildV = b.v; $("ver").textContent = "версия " + b.v + " · " + b.t;
   }).catch(function(){ $("ver").textContent = "версия неизвестна"; });
-  async function loadWasm(){
-    if (wasm) return wasm;
-    var mod;
-    try {
-      var b = await (await fetch("build.json", { cache: "no-store" })).json();
-      buildV = b.v;
-      mod = await import("./wasm/nailsign_wasm.js?v=" + b.v);
-      await mod.default({ module_or_path: "./wasm/nailsign_wasm_bg.wasm?v=" + b.v });
+  // Возвращает { mod, fast }: быстрый модуль, если просили и он загрузился, иначе обычный
+  async function loadWasm(wantFast){
+    var b = await (await fetch("build.json", { cache: "no-store" })).json();
+    buildV = b.v;
+    async function load(dir){
+      if (wasm[dir]) return wasm[dir];
+      var mod = await import("./" + dir + "/nailsign_wasm.js?v=" + b.v);
+      await mod.default({ module_or_path: "./" + dir + "/nailsign_wasm_bg.wasm?v=" + b.v });
+      return (wasm[dir] = mod);
     }
-    catch (e) { throw new Error("Подписывающий модуль не загрузился. Он ещё не собран или браузер его не тянет (" + e.message + ")."); }
-    wasm = mod; return mod;
+    if (wantFast) {
+      try { return { mod: await load("wasm-fast"), fast: true }; }
+      catch (e) { log("Ускоренный модуль недоступен (" + (e && e.message ? e.message : e) + "), использую обычный."); }
+    }
+    try { return { mod: await load("wasm"), fast: false }; }
+    catch (e) { throw new Error("Подписывающий модуль не загрузился. Он ещё не собран или браузер его не тянет (" + (e && e.message ? e.message : e) + ")."); }
   }
 
   async function getIpaBytes(){
@@ -312,14 +318,17 @@
     try {
       savePrefs({ email: email });
       log("Загружаю подписывающий модуль…");
-      var m = await loadWasm();
+      var lw = await loadWasm($("fast").checked);
+      var m = lw.mod;
+      log(lw.fast ? "Режим: ускоренный." : "Режим: обычный.");
       log("Читаю IPA…");
       var ipa = await getIpaBytes();
       log("Размер IPA: " + (ipa.length / 1048576).toFixed(1) + " МБ");
       log("Вход в Apple ID, подпись… (это может занять несколько минут)");
       var device = "nailsign " + (prefs.product || "iPhone");
       var res = await m.sign_ipa(email, pass, ipa, udid, device,
-        api + "/p/", anisette, $("revoke").checked, askTwoFactor);
+        api + "/p/", anisette, $("revoke").checked, lw.fast,
+        function(stage){ log("· " + stage); }, askTwoFactor);
       $("pass").value = "";
       var meta = { bundleId: res.bundle_id, version: res.version, title: res.name };
       var signed = res.take_ipa();
