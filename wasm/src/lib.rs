@@ -321,7 +321,7 @@ fn pack_ipa(app_dir: &Path) -> Result<Vec<u8>, Report> {
         .to_path_buf();
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
+        .compression_method(zip::CompressionMethod::Stored)
         .unix_permissions(0o755);
     zip.add_directory("Payload/", opts)?;
     add_dir(&mut zip, &parent, app_dir, opts)?;

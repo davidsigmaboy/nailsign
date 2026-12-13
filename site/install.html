@@ -129,8 +129,10 @@
 
   // ---------- вспомогательное ----------
   var logEl = $("log");
-  var lastLine = "";
+  var lastLine = "", logT0 = 0;
   function log(msg, cls){
+    if (!logT0) logT0 = Date.now();
+    msg = "[" + ((Date.now() - logT0) / 1000).toFixed(1) + " с] " + msg;
     lastLine = msg;
     logEl.hidden = false;
     var d = document.createElement("div");
@@ -304,7 +306,7 @@
   // ---------- главный сценарий ----------
   $("go").onclick = async function(){
     var goBtn = $("go"); goBtn.disabled = true;
-    logEl.innerHTML = ""; $("install").hidden = true;
+    logEl.innerHTML = ""; $("install").hidden = true; logT0 = 0;
     var email = $("email").value.trim(), pass = $("pass").value;
     var ka = startKeepAlive(); // сразу, пока действует нажатие пользователя (для PiP это обязательно)
     try {
