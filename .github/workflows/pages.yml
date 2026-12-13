@@ -39,6 +39,8 @@ jobs:
         with:
           version: latest
       # Быстрая сборка (opt-level 3, из Cargo.toml) и обычная (opt-level "s": меньше размер, медленнее)
+      - name: Patch apple-codesign-quick for wasm
+        run: python3 wasm/patch-codesign.py
       - name: Build wasm signer (fast)
         continue-on-error: true
         working-directory: wasm

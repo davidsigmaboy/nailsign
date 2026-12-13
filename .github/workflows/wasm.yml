@@ -22,6 +22,8 @@ jobs:
         with:
           version: latest
 
+      - name: Patch apple-codesign-quick for wasm
+        run: python3 wasm/patch-codesign.py
       - name: Build
         working-directory: wasm
         run: |

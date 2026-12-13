@@ -38,3 +38,8 @@ lto = true
 # Оставляем имена функций в wasm, чтобы при панике в консоли был читаемый стек.
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = ["-O", "-g"]
+
+# apple-codesign-quick из коробки не работает в браузере (std::fs, mmap, SystemTime::now).
+# Патченый вариант собирается скриптом patch-codesign.py перед сборкой (в CI).
+[patch.crates-io]
+apple-codesign-quick = { path = "patched/apple-codesign-quick" }

@@ -1,3 +1,4 @@
 site/wasm/
 site/app/
 site/wasm-fast/
+wasm/patched/
