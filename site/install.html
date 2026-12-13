@@ -41,13 +41,13 @@
     border-radius:12px;padding:10px;margin:10px 0 0;max-height:220px;overflow:auto}
   .err{color:var(--bad)} .okc{color:var(--ok)}
   .warnbox{border:1px solid var(--warn);border-radius:12px;padding:10px 12px;margin-top:10px;font-size:13px;color:var(--muted)}
-  .menubtn{background:var(--card);border:1px solid var(--line);color:var(--text);font-size:20px;border-radius:12px;width:44px;height:40px;cursor:pointer}
+  .menubtn{display:inline-flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--line);color:var(--text);font-size:20px;border-radius:12px;width:44px;height:40px;cursor:pointer}
   #scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20}
   #drawer{position:fixed;top:0;bottom:0;left:0;width:min(78vw,300px);background:var(--card);border-right:1px solid var(--line);z-index:21;
     padding:max(16px,env(safe-area-inset-top)) 12px 16px;transform:translateX(-105%);transition:transform .25s;display:flex;flex-direction:column;gap:4px}
   #drawer.open{transform:none}
   #drawer .dh{display:flex;justify-content:space-between;align-items:center;padding:4px 8px 14px;font-size:18px}
-  #drawer .dh button{background:none;border:0;color:var(--text);font-size:20px;cursor:pointer}
+  #drawer .dh button{background:none;border:0;color:var(--muted);font-size:15px;cursor:pointer}
   #drawer a{color:var(--text);text-decoration:none;padding:12px;border-radius:12px;font-size:17px}
   #drawer a.act{background:rgba(127,127,160,.18)}
   #dbg{margin-top:14px;height:60vh;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
@@ -61,10 +61,10 @@
 </head>
 <body>
 <main>
-  <button id="menuBtn" class="menubtn" aria-label="Меню">☰</button>
+  <button id="menuBtn" class="menubtn" aria-label="Меню"><svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true"><path d="M1 1.5h18M1 7h18M1 12.5h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
   <div id="scrim" hidden></div>
   <nav id="drawer" aria-hidden="true">
-    <div class="dh"><b>nailsign</b><button id="menuClose" aria-label="Закрыть">✕</button></div>
+    <div class="dh"><b>nailsign</b><button id="menuClose" aria-label="Закрыть">Закрыть</button></div>
     <a href="./">Главная</a>
     <a href="#sign" data-view="sign">Подпись</a>
     <a href="#settings" data-view="settings">Настройки</a>
@@ -171,7 +171,7 @@
   window.fetch = function(input, init){
     var u = typeof input === "string" ? input : (input && input.url) || "", m = (init && init.method) || (input && input.method) || "GET", st = Date.now();
     return of.apply(this, arguments).then(function(r){ add("net", m + " " + shortUrl(u) + " → " + r.status + " (" + (Date.now() - st) + " мс)"); return r; },
-      function(e){ add("err", m + " " + shortUrl(u) + " ✗ " + e + " (" + (Date.now() - st) + " мс)"); throw e; });
+      function(e){ add("err", m + " " + shortUrl(u) + " ошибка: " + e + " (" + (Date.now() - st) + " мс)"); throw e; });
   };
   var OW = window.WebSocket;
   if (OW) window.WebSocket = function(url, p){
@@ -291,8 +291,8 @@
     stopWatch(); wd.last = Date.now(); wd.lastLog = Date.now();
     wd.timer = setInterval(function(){
       var now = Date.now(), gap = now - wd.last; wd.last = now;
-      if (gap > 3000) { log("⏱ поток был занят вычислением " + (gap / 1000).toFixed(1) + " с (это не зависание, идёт подпись)"); wd.lastLog = now; }
-      else if (now - wd.lastLog > 15000) { log("⏱ жду… последнее событие: " + lastLine.replace(/^\[[^\]]*\]\s*(\[[^\]]*\]\s*)?/, "")); wd.lastLog = now; }
+      if (gap > 3000) { log("Поток был занят вычислением " + (gap / 1000).toFixed(1) + " с (это не зависание, идёт подпись)"); wd.lastLog = now; }
+      else if (now - wd.lastLog > 15000) { log("Жду… последнее событие: " + lastLine.replace(/^\[[^\]]*\]\s*(\[[^\]]*\]\s*)?/, "")); wd.lastLog = now; }
     }, 1000);
   }
   function stopWatch(){ if (wd.timer) clearInterval(wd.timer); wd.timer = 0; }
