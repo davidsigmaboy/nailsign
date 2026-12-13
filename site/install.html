@@ -215,6 +215,18 @@
     buildV = b.v; $("ver").textContent = "версия " + b.v + " · " + b.t;
   }).catch(function(){ $("ver").textContent = "версия неизвестна"; });
   // Возвращает { mod, fast }: быстрый модуль, если просили и он загрузился, иначе обычный
+  // RSA-2048 ключ делает сам браузер: мгновенно. Хранится на устройстве, чтобы
+  // сертификат переиспользовался и не упираться в лимит сертификатов.
+  async function getKey(){
+    try {
+      var saved = localStorage.getItem("nailsign_key");
+      if (saved) { var b = atob(saved), a = new Uint8Array(b.length); for (var i=0;i<b.length;i++) a[i]=b.charCodeAt(i); return a; }
+    } catch(e){}
+    var kp = await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5", modulusLength:2048, publicExponent:new Uint8Array([1,0,1]), hash:"SHA-256"}, true, ["sign","verify"]);
+    var der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", kp.privateKey));
+    try { var s=""; for (var j=0;j<der.length;j++) s+=String.fromCharCode(der[j]); localStorage.setItem("nailsign_key", btoa(s)); } catch(e){}
+    return der;
+  }
   async function loadWasm(wantFast){
     var b = await (await fetch("build.json", { cache: "no-store" })).json();
     buildV = b.v;
@@ -327,8 +339,11 @@
       log("Размер IPA: " + (ipa.length / 1048576).toFixed(1) + " МБ");
       log("Вход в Apple ID, подпись… (это может занять несколько минут)");
       var device = "nailsign " + (prefs.product || "iPhone");
+      log("Генерирую ключ (WebCrypto)…");
+      var keyBytes = await getKey();
+      log("Ключ готов");
       var res = await m.sign_ipa(email, pass, ipa, udid, device,
-        api + "/p/", anisette, $("revoke").checked, lw.fast,
+        api + "/p/", anisette, $("revoke").checked, lw.fast, keyBytes,
         function(stage){ log("· " + stage); }, askTwoFactor);
       $("pass").value = "";
       var meta = { bundleId: res.bundle_id, version: res.version, title: res.name };
@@ -359,7 +374,7 @@
   };
 
   $("showpass").addEventListener("change", function(){ $("pass").type = this.checked ? "text" : "password"; });
-  $("forget").onclick = function(e){ e.preventDefault(); clearPrefs(); location.reload(); };
+  $("forget").onclick = function(e){ e.preventDefault(); clearPrefs(); try{localStorage.removeItem("nailsign_key");}catch(x){} location.reload(); };
 })();
 </script>
 </body>

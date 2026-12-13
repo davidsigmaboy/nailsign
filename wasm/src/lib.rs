@@ -17,7 +17,7 @@ use isideload::{
     },
     util::{
         callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox},
-        storage::InMemoryStorage,
+        storage::{InMemoryStorage, SideloadingStorage},
     },
 };
 use rootcause::prelude::*;
@@ -109,6 +109,7 @@ pub async fn sign_ipa(
     anisette_url: String,
     revoke_certs: bool,
     fast: bool,
+    key_pkcs8: Vec<u8>,
     on_progress: js_sys::Function,
     on_two_factor: js_sys::Function,
 ) -> Result<SignResult, JsError> {
@@ -122,6 +123,7 @@ pub async fn sign_ipa(
         anisette_url,
         revoke_certs,
         fast,
+        key_pkcs8,
         on_progress,
         on_two_factor,
     )
@@ -140,6 +142,7 @@ async fn sign_ipa_inner(
     anisette_url: String,
     revoke_certs: bool,
     fast: bool,
+    key_pkcs8: Vec<u8>,
     on_progress: js_sys::Function,
     on_two_factor: js_sys::Function,
 ) -> Result<SignResult, Report> {
@@ -193,6 +196,18 @@ async fn sign_ipa_inner(
         MaxCertsBehavior::<MaxCertsCallbackBox>::Error
     };
 
+    // RSA-ключ генерирует браузер (WebCrypto, миллисекунды). Генерация в самом wasm
+    // на телефоне идёт десятки минут. isideload берёт готовый ключ из хранилища.
+    let storage = InMemoryStorage::new();
+    if !key_pkcs8.is_empty() {
+        use sha2::{Digest, Sha256};
+        let h = hex::encode(Sha256::digest(email.as_bytes()));
+        storage.store_data(&format!("{}/key", h), &key_pkcs8)?;
+        progress("Ключ получен из браузера");
+    } else {
+        progress("Ключ генерируется внутри wasm (может быть очень долго)");
+    }
+
     let mut sideloader =
         SideloaderBuilder::<MaxCertsCallbackBox, ExtensionsBehaviorCallbackBox>::new(
             dev_session,
@@ -200,7 +215,7 @@ async fn sign_ipa_inner(
         )
         .team_selection(TeamSelection::First)
         .max_certs_behavior(max_certs)
-        .storage(Box::new(InMemoryStorage::new()))
+        .storage(Box::new(storage))
         .machine_name("nailsign".to_string())
         .extensions_behavior(ExtensionsBehaviorSelection::Fixed(
             ExtensionsBehavior::ReuseMain,
