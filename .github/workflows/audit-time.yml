@@ -1,0 +1,17 @@
+name: Audit time calls
+on: workflow_dispatch
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Vendor and grep
+        working-directory: wasm
+        run: |
+          cargo vendor --versioned-dirs /tmp/vendor > /dev/null
+          cd /tmp/vendor
+          echo "=== std time users ==="
+          grep -rnE "SystemTime::now|Instant::now|UNIX_EPOCH|Utc::now|Local::now|now_utc|OffsetDateTime::now" --include=*.rs apple-codesign-quick* cryptographic-message-syntax* x509-certificate* isideload* rcgen* 2>/dev/null | grep -v "/tests/\|/benches/\|/examples/" | head -60
+          echo "=== crates with apple/codesign ==="
+          ls | grep -iE "apple|codesign|cms|x509|goblin|macho" 
