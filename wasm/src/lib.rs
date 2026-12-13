@@ -426,7 +426,6 @@ fn add_dir(
 pub async fn bench(
     ipa: Vec<u8>,
     key_pkcs8: Vec<u8>,
-    strip_ext: bool,
     on_progress: js_sys::Function,
 ) -> Result<(), JsError> {
     bench_inner(ipa, key_pkcs8, on_progress).await.map_err(js_err)
@@ -435,7 +434,6 @@ pub async fn bench(
 async fn bench_inner(
     ipa: Vec<u8>,
     key_pkcs8: Vec<u8>,
-    strip_ext: bool,
     on_progress: js_sys::Function,
 ) -> Result<(), Report> {
     use rsa::pkcs1v15::SigningKey;
