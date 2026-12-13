@@ -110,6 +110,7 @@ pub async fn sign_ipa(
     revoke_certs: bool,
     fast: bool,
     key_pkcs8: Vec<u8>,
+    strip_ext: bool,
     on_progress: js_sys::Function,
     on_two_factor: js_sys::Function,
 ) -> Result<SignResult, JsError> {
@@ -124,6 +125,7 @@ pub async fn sign_ipa(
         revoke_certs,
         fast,
         key_pkcs8,
+        strip_ext,
         on_progress,
         on_two_factor,
     )
@@ -143,6 +145,7 @@ async fn sign_ipa_inner(
     revoke_certs: bool,
     fast: bool,
     key_pkcs8: Vec<u8>,
+    strip_ext: bool,
     on_progress: js_sys::Function,
     on_two_factor: js_sys::Function,
 ) -> Result<SignResult, Report> {
@@ -235,7 +238,7 @@ async fn sign_ipa_inner(
     // 4) Подпись в виртуальной файловой системе.
     // Распаковку делаем сами: штатная в isideload использует настоящую ФС, а в браузере её нет.
     progress("Файловая система готова");
-    let app_dir = extract_ipa(&ipa)?;
+    let app_dir = extract_ipa(&ipa, strip_ext)?;
     drop(ipa);
     progress("IPA распакован (дальше сертификат, App ID, профиль и сама подпись)");
 
@@ -307,7 +310,7 @@ fn read_version(app_dir: &Path) -> Option<String> {
 }
 
 /// Распаковать IPA в виртуальную ФС и вернуть путь к единственной папке Payload/*.app
-fn extract_ipa(ipa: &[u8]) -> Result<PathBuf, Report> {
+fn extract_ipa(ipa: &[u8], strip_ext: bool) -> Result<PathBuf, Report> {
     use std::io::Read;
 
     let root = PathBuf::from("/work");
@@ -323,6 +326,15 @@ fn extract_ipa(ipa: &[u8]) -> Result<PathBuf, Report> {
             .map_err(|e| report!("Ошибка чтения записи {i} в IPA: {e}"))?;
         // enclosed_name отбрасывает опасные пути вида ../
         let Some(rel) = entry.enclosed_name() else { continue };
+        // Расширения (виджеты, Watch) на бесплатном аккаунте требуют отдельные App ID и профили
+        // и часто ломают установку, а само приложение работает и без них.
+        if strip_ext
+            && rel.components().any(|c| {
+                matches!(c.as_os_str().to_str(), Some("PlugIns") | Some("Watch") | Some("AppClip"))
+            })
+        {
+            continue;
+        }
         let out = root.join(rel);
 
         if entry.is_dir() {
@@ -414,6 +426,7 @@ fn add_dir(
 pub async fn bench(
     ipa: Vec<u8>,
     key_pkcs8: Vec<u8>,
+    strip_ext: bool,
     on_progress: js_sys::Function,
 ) -> Result<(), JsError> {
     bench_inner(ipa, key_pkcs8, on_progress).await.map_err(js_err)
@@ -422,6 +435,7 @@ pub async fn bench(
 async fn bench_inner(
     ipa: Vec<u8>,
     key_pkcs8: Vec<u8>,
+    strip_ext: bool,
     on_progress: js_sys::Function,
 ) -> Result<(), Report> {
     use rsa::pkcs1v15::SigningKey;
@@ -439,7 +453,7 @@ async fn bench_inner(
     isideload_vfs::set_vfs(Box::new(isideload_vfs::memory::MemoryVfs::new()));
 
     let t = Instant::now();
-    let app_dir = extract_ipa(&ipa)?;
+    let app_dir = extract_ipa(&ipa, false)?;
     say(&on_progress, format!("Распаковка IPA в память: {} мс", t.elapsed().as_millis())).await;
 
     // Главный бинарник: имя берём из Info.plist (CFBundleExecutable)

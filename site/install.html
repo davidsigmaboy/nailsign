@@ -142,7 +142,8 @@
     <pre id="dbgOut"></pre>
   </div>
     <label class="row"><input id="fast" type="checkbox" checked> <span><b>Ускоренная подпись.</b> Оптимизированный модуль и упаковка без пересжатия (быстрее, но загружаемый файл больше). Без галочки всё работает «по-старому». Если ускоренный модуль не загрузится, страница сама вернётся к обычному.</span></label>
-    <label class="row"><input id="pip" type="checkbox" checked> <span>Держать окошко PiP во время подписи: Safari не заморозит страницу, если свернуть браузер. Появится маленькое видео со статусом, не закрывай его, пока идёт подпись.</span></label>
+    <label class="row"><input id="strip" type="checkbox" checked> <span><b>Убрать расширения (виджет).</b> Приложение работает и без них, подпись быстрее, меньше шансов на ошибку установки.</span></label>
+<label class="row"><input id="pip" type="checkbox" checked> <span>Держать окошко PiP во время подписи: Safari не заморозит страницу, если свернуть браузер. Появится маленькое видео со статусом, не закрывай его, пока идёт подпись.</span></label>
   <label class="row"><input id="savepass" type="checkbox"> <span>Запомнить пароль в cookie на этом устройстве (по умолчанию выключено). Пароль хранится открытым текстом, не включай на чужом или общем устройстве.</span></label>
   <p class="muted" style="margin-top:14px"><a href="#" id="forget">Забыть сохранённые данные</a> (UDID и почта хранятся в cookie на этом устройстве; пароль только если включишь галочку выше).</p>
   <p class="muted" id="ver">версия …</p>
@@ -518,7 +519,7 @@
       var keyBytes = await getKey();
       log("Ключ готов"); setP(8, 24);
       var res = await m.sign_ipa(email, pass, ipa, udid, device,
-        api + "/p/", anisette, $("revoke").checked, lw.fast, keyBytes,
+        api + "/p/", anisette, $("revoke").checked, lw.fast, keyBytes, $("strip").checked,
         function(stage){
           var mm = /^Подпись (\d+)%/.exec(stage);
           if (mm) { var n = +mm[1]; setP(50 + n * 0.3, 50 + n * 0.3 + 2); log("· " + stage); return new Promise(function(r){ setTimeout(r, 0); }); }
