@@ -9,7 +9,14 @@ use std::path::{Path, PathBuf};
 use isideload::{
     anisette::remote_v3::RemoteV3AnisetteProvider,
     auth::apple_account::{AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse},
-    dev::{developer_session::DeveloperSession, devices::DevicesApi},
+    dev::{
+        app_ids::AppIdsApi,
+        certificates::CertificatesApi,
+        developer_session::DeveloperSession,
+        device_type::DeveloperDeviceType,
+        devices::DevicesApi,
+        teams::TeamsApi,
+    },
     sideload::{
         SideloaderBuilder, TeamSelection,
         builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior},
@@ -499,5 +506,144 @@ async fn bench_inner(
 
     isideload_vfs::set_vfs(Box::new(isideload_vfs::memory::MemoryVfs::new()));
     say(&on_progress, "Замер завершён".to_string()).await;
+    Ok(())
+}
+
+
+/// Управление аккаунтом: вход один раз, дальше команды из JS по очереди.
+/// on_command(prev) -> Promise<string JSON>: {"op":"list"} | {"op":"revoke","serial":"…"} |
+/// {"op":"delete","id":"…"} | {"op":"close"}. prev: ответ на прошлую команду (JSON-строка, в первый раз "").
+#[wasm_bindgen]
+pub async fn manage(
+    email: String,
+    password: String,
+    proxy_url: String,
+    anisette_url: String,
+    on_progress: js_sys::Function,
+    on_two_factor: js_sys::Function,
+    on_command: js_sys::Function,
+) -> Result<(), JsError> {
+    manage_inner(email, password, proxy_url, anisette_url, on_progress, on_two_factor, on_command)
+        .await
+        .map_err(js_err)
+}
+
+async fn manage_inner(
+    email: String,
+    password: String,
+    proxy_url: String,
+    anisette_url: String,
+    on_progress: js_sys::Function,
+    on_two_factor: js_sys::Function,
+    on_command: js_sys::Function,
+) -> Result<(), Report> {
+    let progress = |s: &str| {
+        let _ = on_progress.call1(&JsValue::NULL, &JsValue::from_str(s));
+    };
+    isideload_vfs::set_vfs(Box::new(isideload_vfs::memory::MemoryVfs::new()));
+
+    let cb = SendSync(on_two_factor);
+    let two_factor = move |params: TwoFactorCallbackParams| {
+        let f = SendSync(cb.0.clone());
+        async move {
+            let json = serde_json::to_string(&params).map_err(|e| report!("2FA params: {e}"))?;
+            let ret = f
+                .0
+                .call1(&JsValue::NULL, &JsValue::from_str(&json))
+                .map_err(|e| report!("2FA callback failed: {e:?}"))?;
+            let resolved = JsFuture::from(js_sys::Promise::resolve(&ret))
+                .await
+                .map_err(|e| report!("2FA callback rejected: {e:?}"))?;
+            parse_2fa_response(resolved)
+        }
+    };
+    let provider = RemoteV3AnisetteProvider::new(
+        &anisette_url,
+        Box::new(InMemoryStorage::new()),
+        "0".to_string(),
+    )?
+    .set_websocket_proxy(Some(proxy_url.clone()))?;
+    let mut account = AppleAccount::builder(&email)
+        .anisette_provider(provider)
+        .proxy_url(Some(proxy_url))
+        .login(&password, two_factor)
+        .await?;
+    progress("Вход в Apple ID выполнен");
+    let mut dev = DeveloperSession::from_account(&mut account).await?;
+    let team = dev
+        .list_teams()
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| report!("В аккаунте нет команды разработчика"))?;
+    progress("Команда разработчика получена");
+
+    let mut prev = String::new();
+    loop {
+        let ret = on_command
+            .call1(&JsValue::NULL, &JsValue::from_str(&prev))
+            .map_err(|e| report!("command callback failed: {e:?}"))?;
+        let cmd = JsFuture::from(js_sys::Promise::resolve(&ret))
+            .await
+            .map_err(|e| report!("command callback rejected: {e:?}"))?
+            .as_string()
+            .unwrap_or_default();
+        let j: serde_json::Value = serde_json::from_str(&cmd).unwrap_or(serde_json::Value::Null);
+        let op = j.get("op").and_then(|x| x.as_str()).unwrap_or("close");
+        let ty = DeveloperDeviceType::Ios;
+
+        let result: Result<serde_json::Value, Report> = async {
+            match op {
+                "list" => {
+                    let certs = dev.list_all_development_certs(&team, ty).await?;
+                    let apps = dev.list_app_ids(&team, ty).await?;
+                    let devices = dev.list_devices(&team, ty).await?;
+                    Ok(serde_json::json!({
+                        "op": "list",
+                        "team": { "id": team.team_id, "name": team.name },
+                        "certs": certs.iter().map(|c| serde_json::json!({
+                            "serial": c.serial_number,
+                            "name": c.name,
+                            "machine": c.machine_name,
+                            "status": c.status,
+                            "expires": c.expiration_date.as_ref().map(|d| d.to_xml_format()),
+                        })).collect::<Vec<_>>(),
+                        "appIds": apps.app_ids.iter().map(|a| serde_json::json!({
+                            "id": a.app_id_id,
+                            "identifier": a.identifier,
+                            "name": a.name,
+                            "expires": a.expiration_date.as_ref().map(|d| d.to_xml_format()),
+                        })).collect::<Vec<_>>(),
+                        "appIdsLeft": apps.available_quantity,
+                        "appIdsMax": apps.max_quantity,
+                        "devices": devices.iter().map(|d| serde_json::json!({
+                            "name": d.name, "udid": d.device_number, "status": d.status,
+                        })).collect::<Vec<_>>(),
+                    }))
+                }
+                "revoke" => {
+                    let serial = j.get("serial").and_then(|x| x.as_str()).unwrap_or_default();
+                    dev.revoke_development_cert(&team, serial, ty).await?;
+                    Ok(serde_json::json!({ "op": "revoke", "ok": true }))
+                }
+                "delete" => {
+                    let id = j.get("id").and_then(|x| x.as_str()).unwrap_or_default();
+                    dev.delete_app_id(&team, id, ty).await?;
+                    Ok(serde_json::json!({ "op": "delete", "ok": true }))
+                }
+                _ => Ok(serde_json::Value::Null),
+            }
+        }
+        .await;
+
+        if op == "close" {
+            break;
+        }
+        prev = match result {
+            Ok(v) => v.to_string(),
+            Err(e) => serde_json::json!({ "op": op, "error": format!("{e:?}") }).to_string(),
+        };
+    }
+    isideload_vfs::set_vfs(Box::new(isideload_vfs::memory::MemoryVfs::new()));
     Ok(())
 }
