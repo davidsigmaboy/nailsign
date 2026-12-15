@@ -590,14 +590,13 @@ async fn manage_inner(
             .unwrap_or_default();
         let j: serde_json::Value = serde_json::from_str(&cmd).unwrap_or(serde_json::Value::Null);
         let op = j.get("op").and_then(|x| x.as_str()).unwrap_or("close");
-        let ty = DeveloperDeviceType::Ios;
 
         let result: Result<serde_json::Value, Report> = async {
             match op {
                 "list" => {
-                    let certs = dev.list_all_development_certs(&team, ty).await?;
-                    let apps = dev.list_app_ids(&team, ty).await?;
-                    let devices = dev.list_devices(&team, ty).await?;
+                    let certs = dev.list_all_development_certs(&team, DeveloperDeviceType::Ios).await?;
+                    let apps = dev.list_app_ids(&team, DeveloperDeviceType::Ios).await?;
+                    let devices = dev.list_devices(&team, DeveloperDeviceType::Ios).await?;
                     Ok(serde_json::json!({
                         "op": "list",
                         "team": { "id": team.team_id, "name": team.name },
@@ -623,12 +622,12 @@ async fn manage_inner(
                 }
                 "revoke" => {
                     let serial = j.get("serial").and_then(|x| x.as_str()).unwrap_or_default();
-                    dev.revoke_development_cert(&team, serial, ty).await?;
+                    dev.revoke_development_cert(&team, serial, DeveloperDeviceType::Ios).await?;
                     Ok(serde_json::json!({ "op": "revoke", "ok": true }))
                 }
                 "delete" => {
                     let id = j.get("id").and_then(|x| x.as_str()).unwrap_or_default();
-                    dev.delete_app_id(&team, id, ty).await?;
+                    dev.delete_app_id(&team, id, DeveloperDeviceType::Ios).await?;
                     Ok(serde_json::json!({ "op": "delete", "ok": true }))
                 }
                 _ => Ok(serde_json::Value::Null),

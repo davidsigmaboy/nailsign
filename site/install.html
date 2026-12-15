@@ -56,6 +56,12 @@
   #dbg .bar button.on{background:rgba(127,127,160,.25)}
   #dbgOut{flex:1;overflow:auto;margin:0;padding:8px;font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all}
   #dbgOut .e{color:var(--bad)} #dbgOut .w{color:var(--warn)} #dbgOut .n{color:var(--accent)} #dbgOut .g{color:var(--muted)}
+  #viewApps h3{margin:16px 0 6px;font-size:16px}
+  .it{display:flex;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-top:6px;font-size:13px;line-height:1.4}
+  .it .tx{min-width:0;word-break:break-all}
+  .it button{flex:none;border:1px solid var(--line);background:transparent;color:var(--bad);border-radius:10px;padding:6px 10px;font:13px -apple-system,system-ui,sans-serif;cursor:pointer}
+  .it.mine{border-color:var(--accent)}
+  .row2{display:flex;gap:8px;margin-top:10px}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -67,11 +73,22 @@
     <div class="dh"><b>nailsign</b><button id="menuClose" aria-label="Закрыть">Закрыть</button></div>
     <a href="./">Главная</a>
     <a href="#sign" data-view="sign">Подпись</a>
+    <a href="#apps" data-view="apps">Приложения</a>
     <a href="#settings" data-view="settings">Настройки</a>
   </nav>
   <h1>Установка из Safari <span class="muted">(бета)</span></h1>
   <p class="muted">Без компьютера и без pairing-файла. Нужен UDID, Apple ID и режим разработчика.</p>
 
+  <section class="card" id="twofa" hidden>
+    <h2>Код подтверждения Apple</h2>
+    <p class="muted" id="twofaText" style="margin:0"></p>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Код из 6 цифр">
+    <button class="btn" id="codeSend">Отправить код</button>
+    <button class="btn ghost" id="codeDevices">Выслать на устройства</button>
+    <button class="btn ghost" id="codeResend">Выслать ещё раз</button>
+    <div id="smsList"></div>
+    <button class="btn ghost" id="codeAbort">Отмена</button>
+  </section>
   <div id="viewSign">
   <div class="card" id="noapi" hidden>
     <p class="err" style="margin:0"><b>Сервер ещё не подключён.</b> Впиши адрес Worker в <code>site/config.js</code>.</p>
@@ -105,16 +122,6 @@
     <pre id="log" hidden></pre>
   </section>
 
-  <section class="card" id="twofa" hidden>
-    <h2>Код подтверждения Apple</h2>
-    <p class="muted" id="twofaText" style="margin:0"></p>
-    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Код из 6 цифр">
-    <button class="btn" id="codeSend">Отправить код</button>
-    <button class="btn ghost" id="codeDevices">Выслать на устройства</button>
-    <button class="btn ghost" id="codeResend">Выслать ещё раз</button>
-    <div id="smsList"></div>
-    <button class="btn ghost" id="codeAbort">Отмена</button>
-  </section>
 
   <section class="card off" id="s4">
     <h2><span class="n">4</span> Установить</h2>
@@ -123,12 +130,35 @@
   </section>
 
   </div>
+  <section class="card" id="viewApps" hidden>
+    <h2>Приложения и сертификаты</h2>
+    <p class="muted" style="margin:0 0 8px">Список берётся прямо из твоего аккаунта Apple: сертификаты, App ID и устройства. Здесь можно отозвать мёртвые сертификаты и удалить ненужные App ID. Вход такой же, как при подписи (нужен код 2FA).</p>
+    <input id="mEmail" type="email" autocomplete="username" placeholder="Apple ID (почта)">
+    <input id="mPass" type="password" autocomplete="current-password" placeholder="Пароль Apple ID">
+    <button class="btn" id="mGo">Войти и загрузить список</button>
+    <p class="muted" id="mStatus" style="margin:8px 0 0" hidden></p>
+    <div id="mBody" hidden>
+      <div class="row2"><button class="btn ghost" id="mRefresh">Обновить список</button><button class="btn ghost" id="mClose">Выйти</button></div>
+      <h3>Сертификаты разработчика</h3><div id="mCerts"></div>
+      <h3>App ID</h3><p class="muted" id="mAppsInfo" style="margin:0 0 6px"></p><div id="mApps"></div>
+      <h3>Устройства</h3><div id="mDevs"></div>
+    </div>
+    <h3>Подписано с этого устройства</h3>
+    <div id="mHist" class="muted">Пока пусто.</div>
+  </section>
+
   <section class="card" id="viewSettings" hidden>
     <h2>Настройки</h2>
     <p class="muted" style="margin:0 0 6px">Консоль ниже показывает всё, что происходит, в том числе во время подписи (открой меню → «Настройки», пока идёт подпись): лог подписи, сетевые запросы (адрес, статус, время; тела запросов и пароль не пишутся), ошибки и console браузера.</p>
     <p class="muted" style="margin:0 0 6px">Скрипты этой страницы, можно открыть и прочитать:
       <a href="config.js">config.js</a> · <a href="sw.js">sw.js</a> · <a href="wasm-fast/nailsign_wasm.js">wasm-fast/nailsign_wasm.js</a> · <a href="wasm/nailsign_wasm.js">wasm/nailsign_wasm.js</a> · <a href="build.json">build.json</a><br>
       Исходники целиком: <a href="https://github.com/davidsigmaboy/nailsign/blob/main/site/install.html">install.html</a> · <a href="https://github.com/davidsigmaboy/nailsign/blob/main/wasm/src/lib.rs">wasm/src/lib.rs</a> · <a href="https://github.com/davidsigmaboy/nailsign/blob/main/worker/src/index.js">worker/src/index.js</a></p>
+    <h2 style="margin-top:14px">Файл сопряжения (pairing file)</h2>
+    <p class="muted" style="margin:0 0 6px">Нужен для SideStore, а не для установки с этого сайта: сайт не может связаться с телефоном напрямую. Здесь файл проверяется, хранится на этом устройстве, из его имени берётся UDID, и его можно сохранить в Файлы под нужным именем для SideStore.</p>
+    <input id="pairFile" type="file" accept=".plist,.mobiledevicepairing,application/octet-stream,text/xml" hidden>
+    <button class="btn ghost" id="pairPick">Выбрать файл</button>
+    <div id="pairInfo" class="muted" style="margin-top:8px" hidden></div>
+    <div id="pairBtns" hidden><button class="btn ghost" id="pairSave">Сохранить как ALTPairingFile.mobiledevicepairing</button><button class="btn ghost" id="pairUdid">Взять UDID из имени файла</button><button class="btn ghost" id="pairDel">Удалить с устройства</button></div>
     <h2 style="margin-top:14px">Тест скорости</h2>
     <p class="muted" style="margin:0">Без входа в Apple: меряет распаковку, хеши, RSA и упаковку на этом телефоне и показывает, что тормозит. Занимает до минуты.</p>
     <button class="btn ghost" id="benchGo">Запустить тест</button>
@@ -216,10 +246,11 @@
     var d = document.getElementById("drawer"), sc = document.getElementById("scrim");
     function menu(on){ d.classList.toggle("open", on); sc.hidden = !on; d.setAttribute("aria-hidden", on ? "false" : "true"); }
     function view(){
-      var st = location.hash === "#settings";
-      document.getElementById("viewSign").hidden = st;
-      document.getElementById("viewSettings").hidden = !st;
-      [].forEach.call(d.querySelectorAll("a[data-view]"), function(a){ a.classList.toggle("act", (a.dataset.view === "settings") === st); });
+      var v = location.hash === "#settings" ? "settings" : location.hash === "#apps" ? "apps" : "sign";
+      document.getElementById("viewSign").hidden = v !== "sign";
+      document.getElementById("viewSettings").hidden = v !== "settings";
+      document.getElementById("viewApps").hidden = v !== "apps";
+      [].forEach.call(d.querySelectorAll("a[data-view]"), function(a){ a.classList.toggle("act", a.dataset.view === v); });
       menu(false); window.scrollTo(0, 0);
     }
     document.getElementById("menuBtn").onclick = function(){ menu(true); };
@@ -339,6 +370,125 @@
   function checkReady(){ $("go").disabled = !(udid && $("email").value && $("pass").value); }
   ["email","pass"].forEach(function(id){ $(id).addEventListener("input", checkReady); });
   checkReady();
+
+
+  // ---------- Приложения: управление аккаунтом ----------
+  function esc(t){ return String(t == null ? "" : t).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]; }); }
+  function fmtDate(iso){
+    if (!iso) return "без срока";
+    var d = new Date(iso); if (isNaN(d)) return String(iso);
+    var left = Math.ceil((d - Date.now()) / 86400000);
+    return d.toLocaleDateString("ru-RU") + (left >= 0 ? " (осталось " + left + " дн.)" : " (истёк " + (-left) + " дн. назад)");
+  }
+  var mgr = { next: null, queue: [], running: false };
+  function mStatus(t){ var e = $("mStatus"); e.hidden = !t; e.textContent = t || ""; }
+  function mSend(cmd){
+    if (mgr.next) { var r = mgr.next; mgr.next = null; r(JSON.stringify(cmd)); } else mgr.queue.push(cmd);
+  }
+  function mRender(j){
+    $("mBody").hidden = false;
+    var certs = $("mCerts"); certs.innerHTML = "";
+    if (!j.certs.length) certs.innerHTML = '<div class="muted">Сертификатов нет.</div>';
+    j.certs.forEach(function(c){
+      var mine = (c.machine || "") === "nailsign";
+      var d = document.createElement("div"); d.className = "it" + (mine ? " mine" : "");
+      d.innerHTML = '<div class="tx"><b>' + esc(c.name || "Сертификат") + '</b>' + (mine ? " (создан nailsign)" : "") + '<br>серийный номер ' + esc(c.serial) + '<br>' + esc(c.machine || "") + ' · до ' + esc(fmtDate(c.expires)) + '</div>';
+      var b = document.createElement("button"); b.textContent = "Отозвать";
+      b.onclick = function(){ if (confirm("Отозвать сертификат? Приложения, подписанные им, перестанут запускаться.")) { mStatus("Отзываю сертификат…"); mSend({ op: "revoke", serial: c.serial }); } };
+      d.appendChild(b); certs.appendChild(d);
+    });
+    var apps = $("mApps"); apps.innerHTML = "";
+    $("mAppsInfo").textContent = (j.appIdsMax != null ? "Свободно создать ещё: " + (j.appIdsLeft != null ? j.appIdsLeft : "?") + " из " + j.appIdsMax + " (лимит бесплатного аккаунта за неделю). " : "") + "Удаление App ID не возвращает лимит.";
+    if (!j.appIds.length) apps.innerHTML = '<div class="muted">App ID нет.</div>';
+    j.appIds.forEach(function(a){
+      var d = document.createElement("div"); d.className = "it";
+      d.innerHTML = '<div class="tx"><b>' + esc(a.name) + '</b><br>' + esc(a.identifier) + '<br>до ' + esc(fmtDate(a.expires)) + '</div>';
+      var b = document.createElement("button"); b.textContent = "Удалить";
+      b.onclick = function(){ if (confirm("Удалить App ID " + a.identifier + "?")) { mStatus("Удаляю App ID…"); mSend({ op: "delete", id: a.id }); } };
+      d.appendChild(b); apps.appendChild(d);
+    });
+    var devs = $("mDevs"); devs.innerHTML = "";
+    j.devices.forEach(function(x){ var d = document.createElement("div"); d.className = "it"; d.innerHTML = '<div class="tx"><b>' + esc(x.name) + '</b><br>' + esc(x.udid) + '</div>'; devs.appendChild(d); });
+    mStatus("Аккаунт: " + (j.team && j.team.name ? j.team.name : "") + " (" + (j.team ? j.team.id : "") + ")");
+  }
+  function mOnCommand(prev){
+    if (prev) {
+      var j; try { j = JSON.parse(prev); } catch (e) { j = null; }
+      if (j && j.error) { mStatus("Ошибка: " + String(j.error).split("\n")[0]); log("Ошибка управления: " + j.error, "err"); }
+      else if (j && j.op === "list") mRender(j);
+      else if (j && j.ok) mgr.queue.push({ op: "list" });
+    }
+    if (mgr.queue.length) return Promise.resolve(JSON.stringify(mgr.queue.shift()));
+    return new Promise(function(res){ mgr.next = res; });
+  }
+  $("mGo").onclick = async function(){
+    var email = $("mEmail").value.trim(), pass = $("mPass").value;
+    if (!email || !pass) { mStatus("Введи почту и пароль Apple ID."); return; }
+    this.disabled = true; mgr.queue = [{ op: "list" }]; mgr.next = null;
+    try {
+      mStatus("Загружаю модуль…");
+      var lw = await loadWasm($("fast").checked);
+      if (typeof lw.mod.manage !== "function") throw new Error("Модуль устарел, закрой вкладку и открой сайт заново.");
+      mStatus("Вход в Apple ID…");
+      savePrefs({ email: email });
+      await lw.mod.manage(email, pass, api + "/p/", anisette, function(st){ mStatus(st); log("· " + st); }, askTwoFactor, mOnCommand);
+      mStatus("Сеанс закрыт.");
+    } catch (e) { mStatus("Ошибка: " + (e && e.message ? e.message : e)); log("Ошибка управления: " + e, "err"); }
+    $("mBody").hidden = true; this.disabled = false; mgr.next = null; $("mPass").value = "";
+  };
+  $("mRefresh").onclick = function(){ mStatus("Обновляю список…"); mSend({ op: "list" }); };
+  $("mClose").onclick = function(){ mSend({ op: "close" }); };
+  try { var pe = readPrefs(); if (pe.email) $("mEmail").value = pe.email; } catch (e) {}
+
+  // история подписей на этом устройстве
+  function histAdd(o){ try { var h = JSON.parse(localStorage.getItem("nailsign_hist") || "[]"); h.unshift(o); localStorage.setItem("nailsign_hist", JSON.stringify(h.slice(0, 20))); histRender(); } catch (e) {} }
+  function histRender(){
+    var box = $("mHist"), h = [];
+    try { h = JSON.parse(localStorage.getItem("nailsign_hist") || "[]"); } catch (e) {}
+    if (!h.length) { box.textContent = "Пока пусто."; return; }
+    box.innerHTML = "";
+    h.forEach(function(x){
+      var left = 7 - Math.floor((Date.now() - x.t) / 86400000);
+      var d = document.createElement("div"); d.className = "it";
+      d.innerHTML = '<div class="tx"><b>' + esc(x.name) + ' ' + esc(x.version) + '</b><br>' + esc(x.bundle) + '<br>' + new Date(x.t).toLocaleString("ru-RU") + ' · ' + (left > 0 ? "до конца семидневки примерно " + left + " дн." : "семидневка, скорее всего, истекла: подпиши заново") + '</div>';
+      var a = document.createElement("a"); a.href = "#sign"; a.textContent = "Обновить"; a.className = "muted"; a.style.flex = "none";
+      d.appendChild(a); box.appendChild(d);
+    });
+  }
+  histRender();
+
+  // ---------- файл сопряжения ----------
+  function pairLoad(){ try { return JSON.parse(localStorage.getItem("nailsign_pair") || "null"); } catch (e) { return null; } }
+  function pairShow(){
+    var p = pairLoad(), info = $("pairInfo");
+    info.hidden = !p; $("pairBtns").hidden = !p;
+    if (!p) return;
+    var m = /([0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40})/.exec(p.name || "");
+    info.textContent = "Файл: " + p.name + " · " + p.size + " байт · " + (p.ok ? "формат правильный (есть HostID, DeviceCertificate и др.)" : "не удалось проверить содержимое") + (m ? " · UDID в имени: " + m[1] : "");
+    $("pairUdid").hidden = !m;
+  }
+  $("pairPick").onclick = function(){ $("pairFile").click(); };
+  $("pairFile").onchange = async function(){
+    var f = this.files[0]; if (!f) return;
+    var buf = new Uint8Array(await f.arrayBuffer()), txt = "", ok = false;
+    try { txt = new TextDecoder().decode(buf); ok = txt.indexOf("HostID") >= 0 && txt.indexOf("DeviceCertificate") >= 0; } catch (e) {}
+    var bin = ""; for (var i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    try { localStorage.setItem("nailsign_pair", JSON.stringify({ name: f.name, size: buf.length, ok: ok, b64: btoa(bin) })); } catch (e) { alert("Не удалось сохранить файл на устройстве."); }
+    pairShow();
+  };
+  $("pairSave").onclick = function(){
+    var p = pairLoad(); if (!p) return;
+    var bin = atob(p.b64), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+    var url = URL.createObjectURL(new Blob([a], { type: "application/octet-stream" }));
+    var l = document.createElement("a"); l.href = url; l.download = "ALTPairingFile.mobiledevicepairing"; document.body.appendChild(l); l.click(); l.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 10000);
+  };
+  $("pairUdid").onclick = function(){
+    var p = pairLoad(); var m = p && /([0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40})/.exec(p.name || "");
+    if (m) { savePrefs({ udid: m[1] }); alert("UDID сохранён: " + m[1] + ". Открой «Подпись»."); location.reload(); }
+  };
+  $("pairDel").onclick = function(){ try { localStorage.removeItem("nailsign_pair"); } catch (e) {} pairShow(); };
+  pairShow();
 
   // ---------- 2FA ----------
   var twofaResolve = null;
@@ -528,6 +678,7 @@
       if (!$("savepass").checked) $("pass").value = "";
       var meta = { bundleId: res.bundle_id, version: res.version, title: res.name };
       var signed = res.take_ipa();
+      try { histAdd({ t: Date.now(), name: res.name, version: res.version, bundle: res.bundle_id }); } catch (e) {}
       log("Подписано: " + meta.bundleId + " " + meta.version + " (" + (signed.length / 1048576).toFixed(1) + " МБ)", "okc");
       var manifest = await upload(signed, meta);
       $("install").href = "itms-services://?action=download-manifest&url=" + encodeURIComponent(manifest);
